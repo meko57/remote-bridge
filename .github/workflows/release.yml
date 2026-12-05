@@ -1,0 +1,51 @@
+name: release
+
+# Push a tag such as v0.2.0 to publish a release. The binaries are built here, from that tag's
+# source, and carry a signed build-provenance attestation (verify with: gh attestation verify).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write       # create the release
+  id-token: write       # sign the provenance attestation
+  attestations: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test ./... -count=1
+      - name: build
+        shell: pwsh
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          $env:CGO_ENABLED = '0'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          foreach ($n in 'vdsagent', 'vdsctl') {
+            go build -trimpath -ldflags "-s -w -X vdsbridge/internal/proto.Version=$v" -o "dist/$n.exe" "./cmd/$n"
+            if ($LASTEXITCODE) { throw "$n failed to build" }
+          }
+          $lines = foreach ($f in 'vdsagent.exe', 'vdsctl.exe') {
+            $h = (Get-FileHash "dist/$f" -Algorithm SHA256).Hash.ToLower()
+            "$h  $f"
+          }
+          [IO.File]::WriteAllText("$PWD/dist/SHA256SUMS.txt", (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding($false)))
+          Get-Content dist/SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/vdsagent.exe
+            dist/vdsctl.exe
+      - name: publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/vdsagent.exe dist/vdsctl.exe dist/SHA256SUMS.txt \
+            --title "VdsBridge ${{ github.ref_name }}" --generate-notes

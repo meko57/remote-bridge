@@ -1,0 +1,26 @@
+# taşınabilir araç zinciri ve derleme çıktıları
+.tools/
+dist/
+*.exe
+*.test
+*.out
+
+# gizli veya yerel durum: asla depoya girmemeli
+*.key
+*.pem
+*.log
+status.json
+profiles.json
+authorized.json
+pair_tokens.json
+.vdspart
+
+# editör / sistem
+.vscode/
+.idea/
+Thumbs.db
+__pycache__/
+*.pyc
+
+tests/out/
+.tmp/
