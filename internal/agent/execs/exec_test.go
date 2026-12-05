@@ -23,8 +23,10 @@ func TestPowerShellUnicodeAndExitCode(t *testing.T) {
 }
 
 func TestCmdShell(t *testing.T) {
-	r := Run(context.Background(), Spec{Shell: "cmd", Command: "echo selam çğ& exit /b 3"})
-	if r.ExitCode != 3 || !strings.Contains(r.Stdout, "selam çğ") {
+	// cmd builtins write the OEM code page, so use letters that exist in both CP437 (CI runners)
+	// and CP857 (Turkish Windows); a letter like ğ would be best-fit converted on an English OEM page.
+	r := Run(context.Background(), Spec{Shell: "cmd", Command: "echo selam çé& exit /b 3"})
+	if r.ExitCode != 3 || !strings.Contains(r.Stdout, "selam çé") {
 		t.Fatalf("unexpected: %+v", r)
 	}
 }
