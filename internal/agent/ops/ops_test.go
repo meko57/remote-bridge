@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 
 func newD(t *testing.T) *Dispatcher {
 	t.Helper()
-	return New(t.TempDir(), 1<<20)
+	return New(tempDir(t), 1<<20)
 }
 
 func call(t *testing.T, d *Dispatcher, op string, args any) (json.RawMessage, []byte, error) {
@@ -199,4 +200,23 @@ func TestLocalBackend(t *testing.T) {
 	if !strings.Contains(res.Stdout, "yerel") {
 		t.Fatalf("exec: %+v", res)
 	}
+}
+
+// tempDir is t.TempDir() with a patient cleanup: on a slow machine a finished background job can
+// still hold its log files for a moment, which makes the plain RemoveAll fail on Windows.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "vdsbridge-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for i := 0; i < 50; i++ {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+	return dir
 }

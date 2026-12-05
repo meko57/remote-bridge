@@ -58,14 +58,14 @@ func TestLongScriptIsStaged(t *testing.T) {
 		sb.WriteString("$x" + "abcdefghij" + " = 1;\n")
 	}
 	sb.WriteString("Write-Output 'uzun-bitti'")
-	r := Run(context.Background(), Spec{Command: sb.String(), TempDir: t.TempDir()})
+	r := Run(context.Background(), Spec{Command: sb.String(), TempDir: tempDir(t)})
 	if r.ExitCode != 0 || !strings.Contains(r.Stdout, "uzun-bitti") {
 		t.Fatalf("long script failed: %+v", r)
 	}
 }
 
 func TestBackgroundJobs(t *testing.T) {
-	j := NewJobs("t", t.TempDir(), "user")
+	j := NewJobs("t", tempDir(t), "user")
 	info, err := j.Start(Spec{Command: "1..3 | ForEach-Object { Write-Output \"adim $_\"; Start-Sleep -Milliseconds 150 }"})
 	if err != nil {
 		t.Fatal(err)
