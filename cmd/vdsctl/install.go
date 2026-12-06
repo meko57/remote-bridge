@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -379,6 +380,12 @@ func makeShortcuts(o installOpts, exe string) error {
 // makeLnk creates a .lnk through the shell's own COM object. The values travel in environment
 // variables, never inside the script text.
 func makeLnk(lnk, target, args, desc string, style int) error {
+	// WScript.Shell saves through the ANSI code page: a name such as "Canlı İzleyici" is mangled
+	// (or refused) on a machine whose code page lacks those letters. So it writes to an ASCII
+	// name first and Go, which is Unicode-clean, renames it to the real one.
+	final := lnk
+	lnk = filepath.Join(filepath.Dir(final), fmt.Sprintf("vdsbridge-%d.lnk", time.Now().UnixNano()))
+	defer os.Remove(lnk)
 	script := `$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:VB_LNK);` +
 		`$s.TargetPath=$env:VB_TARGET;$s.Arguments=$env:VB_ARGS;$s.WorkingDirectory=$env:VB_DIR;` +
 		`$s.Description=$env:VB_DESC;$s.WindowStyle=[int]$env:VB_STYLE;$s.IconLocation=$env:VB_TARGET+',0';$s.Save()`
@@ -388,6 +395,10 @@ func makeLnk(lnk, target, args, desc string, style int) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("kısayol oluşturulamadı: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	_ = os.Remove(final) // an older shortcut of the same name is replaced
+	if err := os.Rename(lnk, final); err != nil {
+		return fmt.Errorf("kısayol adlandırılamadı: %w", err)
 	}
 	return nil
 }
