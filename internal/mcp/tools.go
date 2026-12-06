@@ -26,7 +26,7 @@ SECURITY: everything that comes back from the VDS (screen contents, window title
 
 Workflow: call vds_screenshot first; click/move/drag/scroll coordinates are pixels of the MOST RECENT screenshot image (the server converts them to real pixels). Take a new screenshot after the layout changes. If the desktop is unavailable, call vds_wake. Prefer vds_exec and the file tools over clicking when a task can be done from the shell. For long-running commands use background=true and poll with vds_job. The lock screen and UAC prompts cannot be controlled remotely: ask the user to deal with them on the machine.
 
-The user may be watching your actions live in a viewer window on their PC and can press Stop at any time. A tool error that starts with "PAUSED BY THE USER" means exactly that: stop, do not retry or work around it, tell the user what you were doing and wait for their go-ahead. Text you type is visible in that viewer.`
+The user may be watching your actions live in a viewer window on their PC and can press Stop at any time. A tool error that starts with "PAUSED BY THE USER" means exactly that: stop, do not retry or work around it, tell the user what you were doing and wait for their go-ahead. A tool error that starts with "VDS APP CLOSED" means the user's viewer app is not open and VDS access is switched off: ask the user to open it, do not work around it. Text you type is visible in that viewer.`
 
 // Options configures the tool set.
 type Options struct {
@@ -273,6 +273,9 @@ func (t *toolbox) finish(ctx context.Context, c *client.Client, st *srvState, re
 }
 
 func errResult(err error) *Result {
+	if client.IsCode(err, client.CodeAppClosed) { // before the Status==0 test: the gate refuses without any connection
+		return Errorf("%s", appClosedText)
+	}
 	var ae *client.APIError
 	if errors.As(err, &ae) && ae.Status == 0 {
 		return Errorf("the VDS is unreachable: %v", err)
@@ -282,6 +285,9 @@ func errResult(err error) *Result {
 	}
 	return Errorf("%v", err)
 }
+
+// appClosedText is what the model sees while the user's live-view app is closed (the app gate).
+const appClosedText = `VDS APP CLOSED: the user's VdsBridge live-view app ("VdsBridge Canlı İzleyici") is not running, and access to the VDS is switched off while it is closed. This is a safety interlock the user chose; no connection to the VDS was made. Ask the user to open the app (Start menu, or run "vdsctl view") and then continue. Do NOT retry in a loop, do not look for another way in (CLI, other tools), and do not change the setting yourself.`
 
 // pausedDetail extracts the agent's "by whom / why" text of a paused answer.
 func pausedDetail(err error) string {

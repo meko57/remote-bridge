@@ -40,7 +40,9 @@ type storeFile struct {
 // Store keeps profiles under %APPDATA%\VdsBridge (or VDSBRIDGE_CLIENT_HOME).
 type Store struct {
 	Dir string
-	mu  sync.Mutex
+	// Gate, when set, is consulted before every call of the clients this store opens (see AppGate).
+	Gate func(source string) error
+	mu   sync.Mutex
 }
 
 func ClientHome() string {

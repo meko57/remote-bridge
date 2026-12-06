@@ -33,7 +33,7 @@ func cmdPair(args []string) error {
 	fmt.Printf("Eşleşildi: %s (%s, port %d)\n", p.Name, strings.Join(p.Hosts, ", "), p.Port)
 	fmt.Printf("CA parmak izi: %s\n", p.CAFP)
 	fmt.Println("Özel anahtar bu PC'de DPAPI ile korunur ve hiçbir yere gönderilmez.")
-	fmt.Println("Sonraki adım: vdsctl status   ve   vdsctl mcp-config claude-code")
+	fmt.Println("Sonraki adım: \"VdsBridge Canlı İzleyici\" uygulamasını açın (vdsctl view), sonra  vdsctl status  ve  vdsctl mcp-config claude-code")
 	return nil
 }
 

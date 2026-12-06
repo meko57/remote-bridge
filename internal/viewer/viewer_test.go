@@ -585,3 +585,43 @@ func TestRedactOnlyTouchesText(t *testing.T) {
 		t.Fatalf("raw payload not redacted: %s", s)
 	}
 }
+
+func TestIdleExitAfterWindowCloses(t *testing.T) {
+	e := newEnv(t)
+	idle := make(chan struct{}, 1)
+	p := startViewer(t, Options{Client: e.client(t, "viewer"), Name: "t", FPS: 10,
+		IdleExit: 600 * time.Millisecond, StartGrace: 30 * time.Second, OnIdle: func() { idle <- struct{}{} }})
+	p.login()
+
+	ctx, closeWindow := context.WithCancel(context.Background())
+	defer closeWindow()
+	req, _ := http.NewRequestWithContext(ctx, "GET", p.base+"/api/events", nil)
+	resp, err := p.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	select {
+	case <-idle:
+		t.Fatal("OnIdle fired while the window was still connected")
+	case <-time.After(1500 * time.Millisecond):
+	}
+	closeWindow() // the user closes the app window: its event stream drops
+	select {
+	case <-idle:
+	case <-time.After(6 * time.Second):
+		t.Fatal("OnIdle did not fire after the window closed")
+	}
+}
+
+func TestIdleExitWhenWindowNeverConnects(t *testing.T) {
+	e := newEnv(t)
+	idle := make(chan struct{}, 1)
+	startViewer(t, Options{Client: e.client(t, "viewer"), Name: "t", FPS: 10,
+		IdleExit: time.Second, StartGrace: 800 * time.Millisecond, OnIdle: func() { idle <- struct{}{} }})
+	select {
+	case <-idle:
+	case <-time.After(6 * time.Second):
+		t.Fatal("OnIdle did not fire although no window ever connected")
+	}
+}

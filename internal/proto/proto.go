@@ -12,7 +12,7 @@ import (
 )
 
 // Version is stamped by the release build (-ldflags "-X vdsbridge/internal/proto.Version=…").
-var Version = "0.2.0"
+var Version = "0.2.1"
 
 const (
 	DefaultPort = 47443

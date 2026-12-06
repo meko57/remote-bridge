@@ -19,6 +19,7 @@ New-Item -ItemType Directory -Force $root, "$root\agent", "$root\client", "$root
 $env:VDSBRIDGE_HOME = "$root\agent"
 $env:VDSBRIDGE_CLIENT_HOME = "$root\client"
 $env:VDS_AUTO_WAKE = '0'
+$env:VDS_GATE = '0'   # uygulama kilidi bu testlerde kapali; kilidin kendisi asagida ayrica sinanir
 
 $script:fails = New-Object System.Collections.Generic.List[string]
 $script:passes = 0
@@ -162,6 +163,31 @@ try {
     $r = Ctl exec 'Write-Output y'
     Check 'devam ettikten sonra exec calisir' ($r.Code -eq 0 -and $r.Out -match 'y') ($r.Out + $r.Err)
 
+    # ---- uygulama kilidi: izleme uygulamasi kapaliyken VDS'e hicbir sey gitmez, aciksa gider
+    Write-Host "== uygulama kilidi"
+    $env:VDS_GATE = ''
+    $r = Ctl ping
+    Check 'kilit acik, uygulama kapali: ping reddedilir' ($r.Code -ne 0 -and (($r.Out + $r.Err) -match 'kapal')) ($r.Out + $r.Err)
+    $r = Ctl exec 'Write-Output z'
+    Check 'kilit acik, uygulama kapali: exec reddedilir' ($r.Code -ne 0 -and $r.Out -notmatch 'z') ($r.Out + $r.Err)
+    $r = Ctl gate
+    Check 'vdsctl gate durumu gosterir' ($r.Code -eq 0 -and $r.Out -match 'kilidi:') $r.Out
+    $r = Ctl gate off
+    Check 'vdsctl gate off konsolsuz (ajan gibi) reddedilir' ($r.Code -ne 0) ($r.Out + $r.Err)
+    $viewerProc = Start-Process -FilePath $ctlExe -ArgumentList @('view', '--no-open') -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput "$root\view-out.txt" -RedirectStandardError "$root\view-err.txt"
+    $open = $false
+    for ($i = 0; $i -lt 50 -and -not $open; $i++) {
+        Start-Sleep -Milliseconds 200
+        $open = ((Ctl ping).Code -eq 0)
+    }
+    Check 'izleme uygulamasi acikken ping calisir' $open (Get-Content "$root\view-err.txt" -Raw)
+    $viewerProc.Kill(); $viewerProc.WaitForExit()
+    Start-Sleep -Milliseconds 300
+    $r = Ctl ping
+    Check 'uygulama kapaninca kilit yeniden kapanir' ($r.Code -ne 0) ($r.Out + $r.Err)
+    $env:VDS_GATE = '0'
+
     # ---- canli izleme penceresinin sunucusu (pencere acilmaz, ekran goruntusu istenmez)
     Write-Host "== vdsctl view (yerel sunucu, Durdur dugmesi)"
     & $py -I -X utf8 (Join-Path $PSScriptRoot 'viewer_smoke.py') $ctlExe
@@ -188,6 +214,7 @@ try {
 }
 catch {
     Write-Host "HATA: $_" -ForegroundColor Red
+    Write-Host $_.InvocationInfo.PositionMessage -ForegroundColor Red
     $script:fails.Add("betik hatasi: $_")
 }
 finally {

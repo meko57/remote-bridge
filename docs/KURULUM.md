@@ -78,10 +78,10 @@ Denetim: `vdsagent doctor` (servis, port, güvenlik duvarı, oturumlar, yardımc
 |---|---|
 | 1 | `vdsctl.exe` → `%LOCALAPPDATA%\Programs\VdsBridge\` |
 | 2 | Bu klasör **yalnızca sizin** PATH'inize eklenir (yeni pencerelerde `vdsctl` yazabilirsiniz) |
-| 3 | Başlat menüsüne "VdsBridge Canlı İzleyici" ve "VdsBridge Yönetim" kısayolları |
+| 3 | "VdsBridge Canlı İzleyici" kısayolu **Başlat menüsüne ve masaüstüne** (uygulama gibi açılır, konsol penceresi çıkmaz), ayrıca "VdsBridge Yönetim" Başlat menüsüne. Arama kutusuna "VdsBridge" yazınca da çıkar |
 | 4 | Ayarlar > Uygulamalar listesine kaldırma girdisi |
 
-Sonra sırayla sorar: eşleştirme dizesini yapıştırmak, Claude'a bağlamak (Claude Code'da `claude mcp add` komutunu **önce gösterir**, siz "evet" demeden çalıştırmaz), beceri dosyasını kurmak. Hiçbiri kendiliğinden yapılmaz. Düz komutlar: `vdsctl install [--dir klasör] [--no-path] [--no-shortcuts] [--no-register]`, `vdsctl uninstall [--purge --yes]`, `vdsctl skill install`.
+Sonra sırayla sorar: eşleştirme dizesini yapıştırmak, Claude'a bağlamak (Claude Code'da `claude mcp add` komutunu **önce gösterir**, siz "evet" demeden çalıştırmaz), beceri dosyasını kurmak. Hiçbiri kendiliğinden yapılmaz. Düz komutlar: `vdsctl install [--dir klasör] [--no-path] [--no-shortcuts] [--no-desktop] [--no-register]`, `vdsctl uninstall [--purge --yes]`, `vdsctl skill install`.
 
 ## 3. PC'de eşleşme
 
@@ -192,6 +192,8 @@ Bilmeniz gerekenler:
 | `vdsctl` | sihirbaz/menü |
 | `vdsctl ping` · `status` · `list` | bağlantı, durum (durdurulduysa belirtir), eşleşmeler |
 | `vdsctl view` · `view --record` · `view --replay <klasör>` | canlı izleme penceresi, kayıtlı izleme, kayıttan oynatma |
+| `vdsctl view --gui` | konsolsuz, uygulama gibi açılır (kısayolların kullandığı biçim) |
+| `vdsctl gate` · `gate on` · `gate off` | uygulama kilidini gösterir / açar / kaldırır (bölüm 9) |
 | `vdsctl exec "Get-Process"` · `exec --bg "<uzun iş>"` | komut / arka plan işi |
 | `vdsctl put <yerel> <uzak>` · `get <uzak> <yerel>` · `ls <yol>` | dosya işlemleri |
 | `vdsctl shot -o ekran.png` | ekran görüntüsü |
@@ -199,9 +201,36 @@ Bilmeniz gerekenler:
 
 Yapılandırma anahtarları (`vdsagent config set …`): `listen`, `allowed_ips`, `features.exec|files|desktop|clipboard` (`false` ile o özelliği tamamen kapatır), `file_roots` (dosya araçlarını klasörlerle sınırlar), `max_exec_output`, `default_run_as` (`user`|`system`), `auto_attach_console`, `agent_user` (bağımsız oturum hesabı; `vdsagent agentuser` ile yönetin), `helper_elevated`, `pair_ttl_minutes`, `public_host`. `listen` ve `public_host` için servisi yeniden başlatın; diğerleri birkaç saniye içinde uygulanır.
 
-## 9. Canlı izleme ve Durdur düğmesi
+## 9. Canlı izleme uygulaması, Durdur düğmesi ve uygulama kilidi
 
-`vdsctl view`, bu PC'de küçük bir **uygulama penceresi** (Edge veya Chrome'un `--app` kipi, ayrı bir profil klasörüyle) açar (Başlat menüsünde "VdsBridge Canlı İzleyici"):
+**VdsBridge Canlı İzleyici**, Windows'ta sıradan bir uygulama gibi çalışır: Başlat menüsünde veya masaüstünde simgesine çift tıklarsınız (arama kutusuna "VdsBridge" yazmanız yeter; kurulmadıysa önce `vdsctl install`). Konsol penceresi açılmaz; bir hata olursa kutu içinde gösterilir. İkinci kez açmaya çalışırsanız "zaten açık" der. Pencereyi **kapatınca program da biter**.
+
+### Uygulama kilidi: uygulama kapalıyken Claude bağlanamaz
+
+Varsayılan ayar budur ve bilerek böyle seçilmiştir:
+
+| Durum | Claude (MCP) ve `vdsctl` komutları |
+|---|---|
+| İzleyici uygulaması **açık** | VDS'e normal bağlanır; her şeyi pencerede izlersiniz |
+| İzleyici uygulaması **kapalı** | VDS'e **hiç bağlanmaz**: bağlantı bile açılmaz. Claude "VDS APP CLOSED" görür ve size uygulamayı açmanızı söyler, tekrar denemez |
+
+Yani izlemediğiniz sırada Claude VDS'te bir şey yapamaz; pencereyi kapatmak anahtarı kapatmaktır. Uygulamanın kendisi (Durdur düğmesi dahil) her zaman bağlanabilir.
+
+```powershell
+vdsctl gate           # kilit açık mı, izleyici şu an açık mı
+vdsctl gate on        # kilidi (yeniden) aç
+vdsctl gate off       # kilidi kaldır: izleyici kapalıyken de bağlanılır
+```
+
+* `gate off` yalnızca **kendi konsolunuzda**, soruyu elle yanıtlayarak çalışır; arka planda komut çalıştıran bir ajan bunu yapamaz. Ayar `%APPDATA%\VdsBridge\settings.json` dosyasındadır.
+* Başsız makinelerde ve testlerde ortam değişkeni `VDS_GATE=0` kilidi o süreç için kapatır.
+* Pencereyi kapatınca süreç biter. Yetim süreç kalmasın diye ek önlem: izleme sayfası kapandıktan 20 sn sonra (ya da hiç açılmadıysa 2 dk sonra) program kendiliğinden çıkar.
+* **Dürüst sınır**: bu, Durdur düğmesi gibi bir **emniyet kilididir**, güvenlik duvarı değildir. Aynı Windows kullanıcısı olarak çalışan kötü niyetli bir program kilidi taklit edebilir ya da ayar dosyasını değiştirebilir. Amaç, ajan (Claude veya başkası) siz izlemezken çalışmasın ve kapatma düğmesi basit olsun. Gerçek yetki kesmek için VDS'te `vdsagent revoke <ad>` ya da `vdsagent pause` kullanın.
+* Eşleştirme (`vdsctl pair`) kilide takılmaz; ilk kurulumda uygulamayı açmadan eşleşebilirsiniz.
+
+### Pencere ve komut satırı
+
+`vdsctl view` aynı pencereyi komut satırından açar (Edge veya Chrome'un `--app` kipi, ayrı bir profil klasörüyle):
 
 ```powershell
 vdsctl view                       # varsayılan VDS; -s <ad> ile başka profil
@@ -227,7 +256,7 @@ VDS'e bağlanılamıyorsa pencere hata nedenini ve "yeniden deneniyor…" bilgis
 
 ## 10. Güncelleme ve kaldırma
 
-* **Güncelleme**: bölüm 1'deki komutu yeniden çalıştırın (en yeni sürümü indirir; sihirbazda "Bu exe ile güncelle"). Var olan servis güncellenir; sertifikalar, eşleşmeler ve yapılandırma korunur. `vdsctl view` ve Durdur düğmesi ajanın da güncel olmasını ister; eski ajana bağlanınca pencere bunu yazar. İkisini birlikte güncellemek en sorunsuzudur.
+* **Güncelleme**: bölüm 1'deki komutu yeniden çalıştırın (en yeni sürümü indirir; sihirbazda "Bu exe ile güncelle"). Var olan servis güncellenir; sertifikalar, eşleşmeler ve yapılandırma korunur. `vdsctl view` ve Durdur düğmesi ajanın da güncel olmasını ister; eski ajana bağlanınca pencere bunu yazar. İkisini birlikte güncellemek en sorunsuzudur. PC tarafını güncellemek için yeni `vdsctl.exe` ile `vdsctl install` çalıştırmanız yeter (kısayollar ve PATH yenilenir; eşleşmeler korunur). Uygulama açıkken exe değiştirilemez: önce pencereyi kapatın.
 * **Kaldırma (VDS)**: sihirbazda "Kaldır" veya `vdsagent uninstall` (servis ve güvenlik duvarı kuralı gider, durum klasörü kalır) / `vdsagent uninstall --purge --yes` (sertifikalar ve günlükler dahil her şey). Bağımsız oturum hesabı silinmez: `net user VdsClaude /delete`.
 * **Kaldırma (PC)**: Ayarlar > Uygulamalar > VdsBridge, `vdsctl uninstall` veya `vdsctl uninstall --purge --yes` (eşleşmeleri ve özel anahtarları da siler). Claude'a eklediyseniz ayrıca `claude mcp remove vdsbridge`.
 
@@ -243,6 +272,7 @@ VDS'e bağlanılamıyorsa pencere hata nedenini ve "yeniden deneniyor…" bilgis
 | Komutlar `ran_as: system` çıkıyor | Masaüstü yardımcısı hazır değil, ajan SYSTEM'e düştü. `vdsagent doctor` yardımcı durumunu gösterir; önce masaüstünü uyandırın |
 | Kilit ekranı / UAC penceresi | Güvenli masaüstü uzaktan kontrol edilemez; makinede elle açın |
 | Claude "PAUSED BY THE USER" / "durduruldu" diyor | Durdur'a basılmış (veya `vdsagent pause`). Pencerede **Devam et** ya da VDS'te `vdsagent resume`. `vdsctl` kasıtlı olarak devam etme komutu içermez |
+| Claude "VDS APP CLOSED" diyor, `vdsctl ping` "izleme uygulaması kapalı" diyor | Uygulama kilidi (bölüm 9): "VdsBridge Canlı İzleyici"yi açın (Başlat menüsü / masaüstü / `vdsctl view`). Kapalıyken de bağlanılmasını isterseniz kendi konsolunuzda `vdsctl gate off` |
 | `vdsctl view` penceresi açılmıyor | Edge veya Chrome gerekir. `vdsctl view --no-open` ile adresi alıp tarayıcıya yapıştırın |
 | İzleme penceresinde "oturum yok" / siyah ekran | Normal `vdsctl wake` kuralları geçerli; pencere uyandırmaz, yalnızca durumu gösterir |
 | Windows Defender veya SmartScreen dosyayı işaretledi | Exe'ler henüz **kod imzalı değil** ve servis kurup güvenlik duvarını değiştiren imzasız Go ikilileri sezgisel taramalara takılabilir. `irm`/`curl` ile inen dosya SmartScreen işareti taşımaz; tarayıcıdan inen taşır ("Yine de çalıştır"). Dosyanın SHA-256'sını `SHA256SUMS.txt` ile karşılaştırın; gerekirse `Add-MpPreference -ExclusionPath "C:\Program Files\VdsBridge"` |

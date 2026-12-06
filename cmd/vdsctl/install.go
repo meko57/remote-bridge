@@ -34,14 +34,16 @@ type installOpts struct {
 	Dir       string // program folder
 	UserPath  bool   // add Dir to the user's PATH
 	Shortcuts bool   // Start Menu shortcuts
+	Desktop   bool   // a desktop shortcut for the live-view app
 	Register  bool   // "Apps & features" entry
 	// overridable for tests
-	RegKey   string
-	MenuDir  string
-	EnvPath  func() (string, error) // current user PATH (raw)
-	SetPath  func(string) error
-	Out      io.Writer
-	SkipCopy bool
+	RegKey     string
+	MenuDir    string
+	DesktopDir string
+	EnvPath    func() (string, error) // current user PATH (raw)
+	SetPath    func(string) error
+	Out        io.Writer
+	SkipCopy   bool
 }
 
 func defaultInstallDir() string {
@@ -70,6 +72,9 @@ func (o *installOpts) fill() {
 	if o.MenuDir == "" {
 		o.MenuDir = startMenuDir()
 	}
+	if o.DesktopDir == "" {
+		o.DesktopDir = desktopDir()
+	}
 	if o.EnvPath == nil {
 		o.EnvPath = userPathGet
 	}
@@ -80,6 +85,19 @@ func (o *installOpts) fill() {
 		o.Out = os.Stdout
 	}
 }
+
+// desktopDir is the user's desktop folder (it may be redirected, e.g. to OneDrive).
+func desktopDir() string {
+	if d, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, 0); err == nil && d != "" {
+		return d
+	}
+	return filepath.Join(os.Getenv("USERPROFILE"), "Desktop")
+}
+
+const (
+	viewerLnk  = "VdsBridge Canlı İzleyici.lnk"
+	viewerDesc = "Claude'un VDS'te ne yaptığını canlı izler (Durdur düğmesiyle). Bu uygulama açıkken Claude VDS'e erişebilir, kapatınca erişemez."
+)
 
 // installedExe is where the installed copy lives.
 func installedExe() string { return filepath.Join(defaultInstallDir(), exeName) }
@@ -130,6 +148,14 @@ func installSelf(o installOpts) (string, error) {
 	} else {
 		fmt.Fprintln(o.Out, "     ", o.MenuDir)
 	}
+	if o.Desktop {
+		_ = os.MkdirAll(o.DesktopDir, 0o755)
+		if err := makeLnk(filepath.Join(o.DesktopDir, viewerLnk), dst, "view --gui", viewerDesc, 7); err != nil {
+			fmt.Fprintln(o.Out, "     UYARI (masaüstü kısayolu):", err)
+		} else {
+			fmt.Fprintln(o.Out, "      masaüstü kısayolu eklendi:", strings.TrimSuffix(viewerLnk, ".lnk"))
+		}
+	}
 
 	fmt.Fprintln(o.Out, "4/4 Uygulamalar ve özellikler")
 	if !o.Register {
@@ -147,16 +173,19 @@ func cmdInstall(args []string) error {
 	dir := fs.String("dir", "", "kurulum klasörü (varsayılan: %LOCALAPPDATA%\\Programs\\VdsBridge)")
 	noPath := fs.Bool("no-path", false, "PATH'e ekleme")
 	noMenu := fs.Bool("no-shortcuts", false, "Başlat menüsü kısayolları ekleme")
+	noDesk := fs.Bool("no-desktop", false, "masaüstüne kısayol ekleme")
 	noReg := fs.Bool("no-register", false, "'Uygulamalar ve özellikler' girdisi ekleme")
 	if _, err := parseInterspersed(fs, args); err != nil {
 		return err
 	}
-	dst, err := installSelf(installOpts{Dir: *dir, UserPath: !*noPath, Shortcuts: !*noMenu, Register: !*noReg})
+	dst, err := installSelf(installOpts{Dir: *dir, UserPath: !*noPath, Shortcuts: !*noMenu, Desktop: !*noDesk && !*noMenu, Register: !*noReg})
 	if err != nil {
 		return err
 	}
 	fmt.Println("\nKurulum tamam:", dst)
 	fmt.Println("Sonraki adım: VDS'te çıkan eşleştirme dizesiyle  vdsctl pair vdsb1....")
+	fmt.Println("Claude'un VDS'e bağlanabilmesi için \"" + viewerTitle + "\" uygulaması (Başlat menüsü / masaüstü) açık olmalı;")
+	fmt.Println("kapatınca erişim de kapanır. Kilidi kaldırmak isterseniz kendi konsolunuzda:  vdsctl gate off")
 	return nil
 }
 
@@ -195,6 +224,9 @@ func uninstallSelf(o installOpts, purge bool) error {
 	}
 	if err := os.RemoveAll(o.MenuDir); err == nil {
 		fmt.Fprintln(o.Out, "Başlat menüsü kısayolları kaldırıldı")
+	}
+	if err := os.Remove(filepath.Join(o.DesktopDir, viewerLnk)); err == nil {
+		fmt.Fprintln(o.Out, "masaüstü kısayolu kaldırıldı")
 	}
 	if err := registry.DeleteKey(registry.CURRENT_USER, o.RegKey); err == nil {
 		fmt.Fprintln(o.Out, "Uygulamalar ve özellikler girdisi kaldırıldı")
@@ -338,7 +370,7 @@ func makeShortcuts(o installOpts, exe string) error {
 	if err := os.MkdirAll(o.MenuDir, 0o755); err != nil {
 		return err
 	}
-	if err := makeLnk(filepath.Join(o.MenuDir, "VdsBridge Canlı İzleyici.lnk"), exe, "view", "Claude'un VDS'te ne yaptığını canlı izler (Durdur düğmesiyle)", 7); err != nil {
+	if err := makeLnk(filepath.Join(o.MenuDir, viewerLnk), exe, "view --gui", viewerDesc, 7); err != nil {
 		return err
 	}
 	return makeLnk(filepath.Join(o.MenuDir, "VdsBridge Yönetim.lnk"), exe, "", "Eşleştirme, durum, Claude bağlantısı, kaldırma", 1)

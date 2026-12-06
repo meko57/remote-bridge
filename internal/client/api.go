@@ -47,6 +47,7 @@ type Client struct {
 	// (X-Vds-Source): "cli" by default, "mcp" for the MCP server, "viewer" for the live view.
 	Source string
 
+	gate func(source string) error // refuses calls while the live-view app is closed (see gate.go)
 	hc   *http.Client
 	mu   sync.Mutex
 	last string
@@ -62,7 +63,12 @@ func (s *Store) Open(name string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return New(p, key)
+	c, err := New(p, key)
+	if err != nil {
+		return nil, err
+	}
+	c.gate = s.Gate
+	return c, nil
 }
 
 func New(p Profile, keyPEM []byte) (*Client, error) {
@@ -129,6 +135,11 @@ func (c *Client) dial(ctx context.Context, network, _ string) (net.Conn, error) 
 }
 
 func (c *Client) req(ctx context.Context, method, path string, body io.Reader, hdr map[string]string) (*http.Response, error) {
+	if c.gate != nil {
+		if err := c.gate(c.Source); err != nil {
+			return nil, err
+		}
+	}
 	r, err := http.NewRequestWithContext(ctx, method, "https://vds"+path, body)
 	if err != nil {
 		return nil, err

@@ -22,6 +22,7 @@ Hazır yapılandırma için: `vdsctl mcp-config <ajan>`. Komut yalnızca metin y
 |---|---|
 | `VDS_LOCAL_ROOTS` | `;` ile ayrılmış klasörler: dosya araçlarının PC'de okuyup yazabileceği yerler (varsayılan: çalışma klasörü, İndirilenler, Masaüstü, Belgeler, geçici). `*` her yeri açar, önermeyiz |
 | `VDS_AUTO_WAKE=0` | masaüstü yokken kendiliğinden uyandırmayı kapatır |
+| `VDS_GATE=0` | uygulama kilidini o süreç için kapatır (başsız makineler, testler). Varsayılan: kilit açık, izleme uygulaması kapalıyken ajan VDS'e bağlanamaz |
 | `VDSBRIDGE_CLIENT_HOME` | eşleşme/anahtar klasörü (varsayılan `%APPDATA%\VdsBridge`) |
 
 Aynı ayarlar komut satırı seçeneğidir: `vdsctl mcp --no-auto-wake --local-root D:\projeler`.
@@ -43,6 +44,8 @@ Aynı ayarlar komut satırı seçeneğidir: `vdsctl mcp --no-auto-wake --local-r
 Eylem araçları (tıklama, yazma, tuş, sürükleme, kaydırma, bekleme) varsayılan olarak işlemden sonra **yeni ekran görüntüsü** döndürür (`screenshot=false` ile kapatılır); `vds_mouse_move` döndürmez.
 
 ## Ajanı izlemek ve durdurmak
+
+**Uygulama kilidi:** varsayılan olarak ajanlar (MCP de, `vdsctl` komutları da) yalnızca **"VdsBridge Canlı İzleyici" uygulaması açıkken** VDS'e bağlanabilir; uygulama kapalıyken araçlar "VDS APP CLOSED" / "izleme uygulaması kapalı" hatası verir. Ajanın yapacağı şey kullanıcıya uygulamayı açmasını söylemektir; yeniden denememeli, `vdsctl gate off` gibi bir şeyi kendisi çalıştırmaya çalışmamalıdır (zaten konsolsuz çalışmaz).
 
 Hangi ajanı bağlarsanız bağlayın, VDS'te yaptıkları aynı yoldan geçer; bu yüzden `vdsctl view` penceresi (ekran, ajanın fare imleci, işlem günlüğü) hepsinde çalışır. Pencerenin **Durdur** düğmesi (veya VDS'te `vdsagent pause`) ajanın tüm araçlarını hemen reddettirir. `vdsbridge` MCP araçları bu durumda `isError` ile şu anlama gelen bir metin döner: "kullanıcı durdurdu, tekrar deneme, kullanıcıya haber ver". MCP kullanmayan ajanlarda `vdsctl exec/put/get/shot` komutları sıfırdan farklı bir çıkış koduyla ve ajanın "durduruldu; tekrar denemeyin, kullanıcıya haber verin" mesajıyla biter. Devam ettirmek için ajanın bir aracı yoktur; yalnızca siz (pencerede **Devam et** veya VDS'te `vdsagent resume`). Sınırları için [GUVENLIK.md](GUVENLIK.md#canlı-izleme-durdur-ve-kayıt).
 

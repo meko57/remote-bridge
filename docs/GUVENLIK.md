@@ -54,6 +54,13 @@ Bu önlemler riski **azaltır, ortadan kaldırmaz**. Hassas iş verisi olan bir 
 * **Yapmadığı şeyler**: `exec --bg` ile başlatılmış arka plan işlerini ve Claude'un daha önce açtığı programları kapatmaz; onları siz VDS'te kapatın (Görev Yöneticisi / `Stop-Process`) ya da devam edip `vds_job kill` ile durdurun. Durdurma sırasında ekranda yarım kalan bir işlem (açık bir iletişim kutusu, yarım yazılmış dosya) olabilir.
 * **Güvenlik sınırı değildir**: geçerli bir istemci sertifikasına (veya bu PC'de aynı Windows kullanıcısıyla kabuk çalıştırabilen bir ajana) sahip biri, durdurma anahtarını kaldırabilir. Claude'un MCP araçlarında ve `vdsctl` komutlarında "devam et" yoktur; devam yalnızca izleme penceresindeki düğmeyle veya VDS'te `vdsagent resume` ile olur, ama bu, kararlı bir saldırgana karşı değil, yanlış davranan bir ajana karşı koruma sağlar. Kesin kesme için `vdsagent stop` veya `vdsagent revoke <ad>` kullanın.
 
+**Uygulama kilidi (izleme uygulaması kapalıyken VDS erişimi kapalı)**
+
+* Varsayılan olarak, "VdsBridge Canlı İzleyici" çalışmıyorsa Claude (MCP) ve `vdsctl` komutları VDS'e **hiç bağlanmaz**: istemci, ağa çıkmadan, "izleme uygulaması kapalı" hatasıyla durur. Claude bunu "VDS APP CLOSED" olarak görür; kullanıcıdan uygulamayı açmasını ister, döngüyle yeniden denemez ve ayarı kendisi değiştirmez. Uygulama açıldığı an erişim açılır, kapandığı an kapanır.
+* Uygulamanın "açık" olması, süreç çalıştığı sürece var olan, adı istemci klasörüne bağlı bir Windows muteksidir; süreç çökse veya sonlandırılsa Windows onu hemen bırakır (yarım kalmış kilit dosyası olmaz). Uygulamanın kendi çağrıları (`source: viewer`) kilide takılmaz, böylece Durdur düğmesi her zaman çalışır.
+* Kilidi kaldırmak (`vdsctl gate off`) yalnızca gerçek bir konsolda ve elle verilen onayla mümkündür; çıktısı yönlendirilmiş, konsolsuz çalışan bir ajan bunu yapamaz. Ayar `%APPDATA%\VdsBridge\settings.json` dosyasındadır; okunamayan dosya kilidi **açık** bırakır (kapatmaz).
+* **Güvenlik sınırı değildir**: Durdur düğmesi gibi, yanlış davranan veya siz izlemezken çalışan bir ajana karşı bir emniyet kilididir. Aynı Windows kullanıcısıyla kod çalıştırabilen bir program muteksi taklit edebilir ya da `settings.json`'u değiştirebilir; ayrıca kilit **yalnızca bu PC'deki istemci** içindir, VDS'in kendisi sertifikası geçerli bir istemciden gelen isteği yine yanıtlar. Kesin kesme için `vdsagent pause`, `vdsagent revoke <ad>` veya `vdsagent stop`.
+
 **İzleme penceresi (yalnızca okur)**
 
 * Fare veya klavye göndermez; VDS'e komut veya dosya yazmaz. Yaptığı tek değişiklik Durdur/Devam et'tir. Ekran görüntüsü ve etkinlik akışını okur.

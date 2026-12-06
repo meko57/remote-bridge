@@ -152,6 +152,11 @@ func (t *toolbox) registerStatus(s *Server) {
 				}
 				fmt.Fprintf(&b, "- %s%s: %s port %d; paired %s; %s\n", p.Name, mark, strings.Join(p.Hosts, ", "), p.Port, p.AddedAt, cred)
 			}
+			if t.opt.Store.Gate != nil {
+				if gerr := t.opt.Store.Gate("mcp"); client.IsCode(gerr, client.CodeAppClosed) {
+					b.WriteString(appClosedText + "\n")
+				}
+			}
 			return Text("%s", strings.TrimRight(b.String(), "\n")), nil
 		},
 	})

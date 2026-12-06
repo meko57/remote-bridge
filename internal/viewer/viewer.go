@@ -55,6 +55,14 @@ type Options struct {
 
 	ReplayDir string // replay a recording instead of watching a VDS
 	Log       *log.Logger
+
+	// IdleExit makes the viewer call OnIdle once the window has been connected and then stays
+	// disconnected for this long (the user closed the app window). StartGrace is how long to wait
+	// for the first connection. Both zero = never. The built-in browser's process exit is the
+	// primary signal; this covers a browser that hands its window over to another process.
+	IdleExit   time.Duration
+	StartGrace time.Duration
+	OnIdle     func()
 }
 
 // rxActivity is an activity entry as received by the viewer.
@@ -161,12 +169,48 @@ func (v *Viewer) Run(ctx context.Context, ln net.Listener) error {
 			}
 		}
 	}
+	if v.opt.IdleExit > 0 && v.opt.OnIdle != nil {
+		go v.idleWatch(ctx)
+	}
 	err := srv.Serve(ln)
 	v.stopRecording()
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
 	return err
+}
+
+// idleWatch calls OnIdle when no browser window is connected to the event stream any more.
+func (v *Viewer) idleWatch(ctx context.Context) {
+	grace := v.opt.StartGrace
+	if grace <= 0 {
+		grace = 2 * time.Minute
+	}
+	started := time.Now()
+	lastSeen := started
+	seen := false
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-tick.C:
+			v.mu.Lock()
+			n := len(v.subs)
+			v.mu.Unlock()
+			switch {
+			case n > 0:
+				seen, lastSeen = true, now
+			case seen && now.Sub(lastSeen) >= v.opt.IdleExit:
+				v.opt.OnIdle()
+				return
+			case !seen && now.Sub(started) >= grace:
+				v.opt.OnIdle()
+				return
+			}
+		}
+	}
 }
 
 type discard struct{}

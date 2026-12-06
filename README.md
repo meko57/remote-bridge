@@ -1,6 +1,6 @@
 # VdsBridge
 
-**EN:** an end-to-end encrypted bridge that lets Claude (and other MCP agents) operate a remote Windows Server VDS like "computer use": screenshots, mouse and keyboard, shell commands, background jobs and file transfer. Two small Go executables (`vdsagent.exe` on the VDS as a Windows service, `vdsctl.exe` on your PC as the MCP server and CLI), mutual TLS 1.3 with a private CA, one-command installs, and a live viewer with a Stop button. Documentation is in Turkish; the tool descriptions the model sees are in English.
+**EN:** an end-to-end encrypted bridge that lets Claude (and other MCP agents) operate a remote Windows Server VDS like "computer use": screenshots, mouse and keyboard, shell commands, background jobs and file transfer. Two small Go executables (`vdsagent.exe` on the VDS as a Windows service, `vdsctl.exe` on your PC as the MCP server and CLI), mutual TLS 1.3 with a private CA, one-command installs, and a live viewer app with a Stop button. While that app is closed, Claude cannot reach the VDS at all (an interlock you can turn off). Documentation is in Turkish; the tool descriptions the model sees are in English.
 
 ---
 
@@ -16,7 +16,8 @@ Claude / Codex / Cursor …  ──stdio MCP──>  vdsctl.exe (PC)  ══ mTL
 * **Claude'un imleci sizinkinden bağımsız**: isteğe bağlı "bağımsız oturum" kipinde Claude ayrı bir Windows hesabının oturumunda çalışır; siz Uzak Masaüstü'nde başka işle uğraşırken fare ve klavye çakışmaz ([KURULUM.md](docs/KURULUM.md#7-bağımsız-claude-oturumu-ayrı-imleç)).
 * **Uçtan uca şifreli ve karşılıklı doğrulamalı**: yalnızca TLS 1.3, VDS'e özel CA, istemci özel anahtarı PC'den hiç çıkmaz (DPAPI). Ayrıntı: [GUVENLIK.md](docs/GUVENLIK.md).
 * **Uyandırma**: Uzak Masaüstü penceresini kapatınca oturum "kopuk" kalır ve ekran görüntüsü siyah olur. Ajan kopuk oturumu konsola bağlar (`tscon`); hiç oturum yoksa `vds_wake` Windows'un **kayıtlı** kimlik bilgileriyle Uzak Masaüstü oturumu açıp konsola alır. Parola hiçbir zaman araçlardan, modelden veya VDS diskinden geçmez.
-* **Canlı izleme ve Durdur düğmesi**: `vdsctl view` bir uygulama penceresi açar; VDS ekranını, **Claude'un fare imlecini** (tıklama halkaları, sürükleme izi, yazılan tuşlar) ve o an ne yaptığını bir işlem günlüğü olarak gösterir. Kırmızı **Durdur** düğmesi Claude'un erişimini anında keser. İsteğe bağlı oturum kaydı ve kayıttan oynatma vardır. Pencere yalnızca izler; fare veya klavye göndermez. Ayrıntı: [KURULUM.md](docs/KURULUM.md#9-canlı-izleme-ve-durdur-düğmesi).
+* **Canlı izleme ve Durdur düğmesi**: `vdsctl view` bir uygulama penceresi açar; VDS ekranını, **Claude'un fare imlecini** (tıklama halkaları, sürükleme izi, yazılan tuşlar) ve o an ne yaptığını bir işlem günlüğü olarak gösterir. Kırmızı **Durdur** düğmesi Claude'un erişimini anında keser. İsteğe bağlı oturum kaydı ve kayıttan oynatma vardır. Pencere yalnızca izler; fare veya klavye göndermez. Başlat menüsünde ve masaüstünde **"VdsBridge Canlı İzleyici"** adlı sıradan bir uygulama olarak durur (konsol penceresi çıkmaz).
+* **Uygulama kapalıyken bağlantı da kapalı**: izleyici uygulaması açık değilse Claude ve `vdsctl` VDS'e hiç bağlanmaz; pencereyi kapatmak bağlantıyı kapatır. Kapalıyken de bağlanılmasını isterseniz kendi konsolunuzda `vdsctl gate off`. Ayrıntı: [KURULUM.md](docs/KURULUM.md#9-canlı-izleme-uygulaması-durdur-düğmesi-ve-uygulama-kilidi).
 * **Dosya transferi**: devam edilebilir, SHA-256 doğrulamalı, klasörler zip olarak akar, zip-slip korumalı.
 * **Çoklu ajan**: standart stdio MCP. Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, VS Code için `vdsctl mcp-config <ajan>`; MCP bilmeyen ajanlar için `vdsctl exec/put/get/shot`. Ayrıntı: [docs/AJANLAR.md](docs/AJANLAR.md).
 
@@ -47,7 +48,7 @@ Claude / Codex / Cursor …  ──stdio MCP──>  vdsctl.exe (PC)  ══ mTL
    ```powershell
    vdsctl status
    vdsctl shot -o vds.png
-   vdsctl view            # canlı izleme penceresi
+   vdsctl view            # canlı izleme uygulaması (Claude'un bağlanabilmesi için açık olmalı; kısayol: Başlat menüsü / masaüstü)
    ```
 
 Betik istemeyenler için exe'leri [Releases](https://github.com/meko57/remote-bridge/releases/latest) sayfasından indirip çift tıklayabilir, ya da yalnızca cmd'nin `curl.exe`'siyle indirebilir (ayrıntı: [KURULUM.md](docs/KURULUM.md)). Kaynaktan derlemek için:
@@ -74,6 +75,7 @@ Betik istemeyenler için exe'leri [Releases](https://github.com/meko57/remote-br
 ## Önemli sınırlar
 
 * Kilit ekranı ve UAC (güvenli masaüstü) uzaktan kontrol edilemez.
+* **Uygulama kilidi** (izleyici kapalıyken erişim kapalı) da bir güvenlik sınırı değil, bir **emniyet kilididir**: aynı Windows kullanıcısıyla çalışan bir program onu taklit edebilir; yalnızca bu PC'deki istemciyi bağlar, VDS'in kendisini değil. Bkz. [GUVENLIK.md](docs/GUVENLIK.md).
 * **Durdur** bir güvenlik sınırı değil, bir **emniyet düğmesidir**: Claude'un yeni işlemlerini reddeder ve çalışanları iptal eder; ama arka plan işlerini (`exec --bg`) öldürmez ve istemci sertifikası olan biri onu kaldırabilir. Kesin kesme için `vdsagent stop` / `vdsagent revoke`. Bkz. [GUVENLIK.md](docs/GUVENLIK.md).
 * Ajan **tam yönetici** yetkisiyle çalışır: ele geçirilmiş bir PC, VDS'in tamamı demektir. Bkz. [GUVENLIK.md](docs/GUVENLIK.md).
 * Exe'ler **kod imzalı değildir**: Windows SmartScreen veya Defender uyarabilir. Doğrulama yolları: [GUVENLIK.md](docs/GUVENLIK.md#tek-komutla-kurulum-neye-güveniyorsunuz).

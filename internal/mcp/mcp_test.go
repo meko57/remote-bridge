@@ -184,6 +184,7 @@ type rig struct {
 	remoteRoot string
 	storeDir   string
 	home       string // the agent's state directory (pause switch file)
+	store      *client.Store
 }
 
 type content struct {
@@ -249,7 +250,7 @@ func newRig(t *testing.T, ready, autoWake bool) *rig {
 		t.Fatalf("pair: %v", err)
 	}
 
-	rg := &rig{t: t, be: be, sess: sess, waiters: map[string]chan rpcResp{}, localRoot: t.TempDir(), remoteRoot: t.TempDir(), storeDir: storeDir, home: home}
+	rg := &rig{t: t, be: be, sess: sess, waiters: map[string]chan rpcResp{}, localRoot: t.TempDir(), remoteRoot: t.TempDir(), storeDir: storeDir, home: home, store: st}
 	ms := mcp.New(mcp.Options{Store: st, AutoWake: autoWake, Version: "test",
 		LocalRoots: []string{rg.localRoot, storeDir}, Log: log.New(io.Discard, "", 0)})
 	cr, cw := io.Pipe()
@@ -634,6 +635,48 @@ func TestPausedByUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustOK(t, "exec after resume", r.tool("vds_exec", map[string]any{"command": "Write-Output danach"}))
+}
+
+// The app gate: while the live-view app is closed the model gets one unmistakable instruction
+// (ask the user, do not retry, do not look for another way in), and nothing reaches the VDS.
+func TestAppClosedGate(t *testing.T) {
+	t.Setenv("VDS_GATE", "")
+	r := newRig(t, true, false)
+	r.store.Gate = client.AppGate(r.storeDir)
+
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"vds_exec", map[string]any{"command": "Write-Output nach"}},
+		{"vds_screenshot", nil},
+		{"vds_status", nil},
+		{"vds_file_list", map[string]any{"path": r.remoteRoot}},
+	} {
+		res := r.tool(c.tool, c.args)
+		mustFail(t, c.tool, res, "VDS APP CLOSED")
+		if !strings.Contains(res.text(), "Do NOT retry") {
+			t.Fatalf("%s: the model must be told to stop: %s", c.tool, res.text())
+		}
+	}
+	if len(r.be.actions) != 0 {
+		t.Fatalf("a closed app let input through: %+v", r.be.actions)
+	}
+	// the list of servers still works (it is local) and says why nothing else does
+	if s := mustOK(t, "vds_servers", r.tool("vds_servers", nil)).text(); !strings.Contains(s, "test-vds") || !strings.Contains(s, "VDS APP CLOSED") {
+		t.Fatalf("vds_servers must name the server and the closed app:\n%s", s)
+	}
+
+	release, _, err := client.HoldViewerLock(r.storeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustOK(t, "exec with the app open", r.tool("vds_exec", map[string]any{"command": "Write-Output offen"}))
+	if s := mustOK(t, "vds_servers (open)", r.tool("vds_servers", nil)).text(); strings.Contains(s, "VDS APP CLOSED") {
+		t.Fatalf("the open app must not be reported closed:\n%s", s)
+	}
+	release()
+	mustFail(t, "exec after closing the app", r.tool("vds_exec", map[string]any{"command": "Write-Output zu"}), "VDS APP CLOSED")
 }
 
 func TestExecAndJobs(t *testing.T) {

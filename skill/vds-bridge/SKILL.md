@@ -15,6 +15,7 @@ The `vds_*` tools talk to a `vdsagent` service on the user's Windows Server 2022
 4. Do not turn off or tamper with the audit log, the VdsBridge service, its firewall rule or its certificates.
 5. The lock screen and UAC prompts cannot be controlled remotely (secure desktop). Ask the user to deal with them on the machine, or avoid triggering them (the helper already runs elevated).
 6. **The user may be watching live** (`vdsctl view` shows the screen, your cursor, the commands you run and the text you type) and has a **Stop button**. If any `vds_*` tool answers "PAUSED BY THE USER", stop at once: do not retry, do not look for another route (shell, other server profile, CLI), tell the user what you were doing and what is left, and wait for them to say they resumed. You cannot resume it yourself and must not try.
+7. **Access is tied to the live-view app.** By default the VDS can only be reached while the user's "VdsBridge Canlı İzleyici" app is open. If any `vds_*` tool answers "VDS APP CLOSED", no connection was made: ask the user to open the app (Start menu, or `vdsctl view`) and wait. Do not retry in a loop, do not try the `vdsctl` CLI or other routes, and never try to switch the lock off (`vdsctl gate off` needs a human at a console).
 
 ## Start of a session
 
@@ -67,6 +68,7 @@ Local PC paths for upload/download must be inside the allowed folders (working d
 | Upload says the file exists | Pass `overwrite=true` only after confirming |
 | A command timed out | Re-run with `background=true` or a higher `timeout_sec` (max 3600) |
 | Click lands in the wrong place | You used old coordinates: take a new screenshot |
+| `VDS APP CLOSED` on every call | The live-view app is not running and the user's app lock is on. Ask the user to open "VdsBridge Canlı İzleyici"; nothing else helps, and the lock is theirs to change |
 | `PAUSED BY THE USER` on every call | The user pressed Stop in the live view (or ran `vdsagent pause`). Stop working, report where you left off, and wait; background jobs started earlier keep running, so mention them |
 
 ## Finishing

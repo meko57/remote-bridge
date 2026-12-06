@@ -82,3 +82,25 @@ func Elevate(exe string, args []string) error {
 	}
 	return nil
 }
+
+// HideConsole detaches this process from its console window. A console program that was started
+// from a shortcut then behaves like a windowed app: nothing stays on the taskbar. Output written
+// afterwards goes nowhere (and fails silently).
+func HideConsole() {
+	_, _, _ = windows.NewLazySystemDLL("kernel32.dll").NewProc("FreeConsole").Call()
+}
+
+// MessageBox shows a small modal dialog. It is how a program without a console tells the user
+// something (an error, "already running").
+func MessageBox(title, text string, isError bool) {
+	t, err1 := windows.UTF16PtrFromString(text)
+	c, err2 := windows.UTF16PtrFromString(title)
+	if err1 != nil || err2 != nil {
+		return
+	}
+	flags := uint32(0x40) // MB_ICONINFORMATION
+	if isError {
+		flags = 0x10 // MB_ICONERROR
+	}
+	_, _ = windows.MessageBox(0, t, c, flags)
+}

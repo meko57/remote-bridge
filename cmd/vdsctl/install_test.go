@@ -52,7 +52,7 @@ func TestInstallAndUninstall(t *testing.T) {
 	var out bytes.Buffer
 	o := installOpts{
 		Dir: filepath.Join(root, "prog"), UserPath: true, Shortcuts: false, Register: true,
-		RegKey: key, MenuDir: filepath.Join(root, "menu"), Out: &out,
+		RegKey: key, MenuDir: filepath.Join(root, "menu"), DesktopDir: filepath.Join(root, "desktop"), Out: &out,
 		EnvPath: func() (string, error) { return path, nil },
 		SetPath: func(v string) error { path = v; return nil },
 	}
@@ -92,6 +92,39 @@ func TestInstallAndUninstall(t *testing.T) {
 	}
 	if _, err := registry.OpenKey(registry.CURRENT_USER, key, registry.QUERY_VALUE); err == nil {
 		t.Fatal("uninstall entry still there")
+	}
+}
+
+// The two shortcuts of the live-view app (Start menu and desktop) are real .lnk files that start
+// "view --gui", and the uninstaller removes them again. Everything stays in a scratch folder.
+func TestInstallShortcuts(t *testing.T) {
+	root := t.TempDir()
+	key := fmt.Sprintf(`Software\VdsBridgeTest-%d`, time.Now().UnixNano())
+	defer registry.DeleteKey(registry.CURRENT_USER, key)
+	path := `C:\keep\me`
+	var out bytes.Buffer
+	o := installOpts{
+		Dir: filepath.Join(root, "prog"), Shortcuts: true, Desktop: true, Register: false,
+		RegKey: key, MenuDir: filepath.Join(root, "menu"), DesktopDir: filepath.Join(root, "desktop"), Out: &out,
+		EnvPath: func() (string, error) { return path, nil },
+		SetPath: func(v string) error { path = v; return nil },
+	}
+	if _, err := installSelf(o); err != nil {
+		t.Fatalf("install: %v\n%s", err, out.String())
+	}
+	for _, d := range []string{o.MenuDir, o.DesktopDir} {
+		fi, err := os.Stat(filepath.Join(d, viewerLnk))
+		if err != nil || fi.Size() == 0 {
+			t.Fatalf("shortcut missing in %s: %v\n%s", d, err, out.String())
+		}
+	}
+	if err := uninstallSelf(o, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{o.MenuDir, o.DesktopDir} {
+		if _, err := os.Stat(filepath.Join(d, viewerLnk)); err == nil {
+			t.Fatalf("shortcut survived the uninstall in %s", d)
+		}
 	}
 }
 

@@ -51,13 +51,19 @@ Canlı izleme (yalnızca izler; fare ve klavye göndermez):
                               VDS ekranını, Claude'un fare imlecini ve işlemlerini bir pencerede gösterir;
                               pencerede "Durdur" düğmesi (Claude'un işlemlerini keser) ve oturum kaydı vardır
   vdsctl view --replay <kayıt klasörü>   Kaydedilmiş bir oturumu oynatır
+  vdsctl view --gui           Konsolsuz, uygulama gibi açılır (Başlat menüsü/masaüstü kısayolu bunu kullanır)
+
+Uygulama kilidi (varsayılan AÇIK):
+  İzleme uygulaması ("VdsBridge Canlı İzleyici") kapalıyken Claude (MCP) ve bu komut satırı VDS'e bağlanamaz;
+  uygulamayı kapatmak bağlantıyı da kapatır.
+  vdsctl gate [status|on|off]   Kilidi gösterir / açar / kaldırır ("off" yalnızca kendi konsolunuzda, elle onayla)
 
 Ajanlar:
   vdsctl mcp                stdio MCP sunucusu (ajanın başlattığı süreç)
   vdsctl mcp-config <claude-code|claude-desktop|codex|gemini|cursor|vscode|json>
                               Hazır yapılandırma parçasını yazar (hiçbir şeyi kendisi kaydetmez)
 
-Ortak seçenek: -s <ad> (birden çok VDS varsa)   Ortam: VDSBRIDGE_CLIENT_HOME, VDS_LOCAL_ROOTS, VDS_AUTO_WAKE=0
+Ortak seçenek: -s <ad> (birden çok VDS varsa)   Ortam: VDSBRIDGE_CLIENT_HOME, VDS_LOCAL_ROOTS, VDS_AUTO_WAKE=0, VDS_GATE=0 (kilidi kapatır; test/başsız makineler)
 `
 
 func main() {
@@ -110,6 +116,8 @@ func main() {
 		err = cmdShot(args)
 	case "view":
 		err = cmdView(args)
+	case "gate":
+		err = cmdGate(args)
 	case "mcp":
 		err = cmdMCP(args)
 	case "mcp-config":
@@ -143,7 +151,12 @@ type exitError int
 
 func (e exitError) Error() string { return fmt.Sprintf("çıkış kodu %d", int(e)) }
 
-func store() *client.Store { return client.OpenStore(client.ClientHome()) }
+// store opens the profile store with the app gate (see client.AppGate) attached to its clients.
+func store() *client.Store {
+	st := client.OpenStore(client.ClientHome())
+	st.Gate = client.AppGate(st.Dir)
+	return st
+}
 
 // newFS makes a flag set with the shared -s option.
 func newFS(name string) (*flag.FlagSet, *string) {

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"vdsbridge/internal/client"
 	"vdsbridge/internal/consolex"
 	"vdsbridge/internal/proto"
 	"vdsbridge/skill"
@@ -38,7 +39,7 @@ func cmdWizard(args []string) error {
 		switch p.Choose("\nSeçiminiz") {
 		case "1":
 			fmt.Println()
-			dst, err := installSelf(installOpts{UserPath: true, Shortcuts: true, Register: true})
+			dst, err := installSelf(installOpts{UserPath: true, Shortcuts: true, Desktop: true, Register: true})
 			if err != nil {
 				fmt.Println("\nHATA:", err)
 				return nil
@@ -56,7 +57,7 @@ func cmdWizard(args []string) error {
 		fmt.Printf("\nEşleşmiş VDS sayısı: %d\n\n", len(profiles))
 		fmt.Println("  1) VDS ile eşleş (VDS'te sihirbazın verdiği vdsb1.... dizesini yapıştır)")
 		fmt.Println("  2) Bağlantıyı ve VDS durumunu sına")
-		fmt.Println("  3) Canlı izleyiciyi aç (Claude'un imleci, işlemler, Durdur düğmesi)")
+		fmt.Println("  3) Canlı izleyiciyi aç (Claude'un imleci, işlemler, Durdur; bu pencere kapalıyken Claude VDS'e bağlanamaz)")
 		fmt.Println("  4) Claude'a bağla (MCP): Claude Code / Claude Desktop / diğerleri")
 		fmt.Println("  5) Claude beceri dosyasını (skill) kur")
 		fmt.Println("  6) Kaldır")
@@ -66,12 +67,13 @@ func cmdWizard(args []string) error {
 		case "1":
 			err = wizardPair(p)
 		case "2":
-			if err = cmdPing(nil); err == nil {
-				err = cmdStatus(nil)
-			}
+			err = wizardCheck(p)
 		case "3":
-			fmt.Println("İzleyici açılıyor; durdurmak için bu pencerede Ctrl+C.")
-			err = cmdView(nil)
+			if client.ViewerOpen(client.ClientHome()) {
+				fmt.Println("Canlı izleyici zaten açık.")
+			} else if err = startViewerApp(); err == nil {
+				fmt.Println("Canlı izleyici ayrı bir pencerede açıldı; pencereyi kapatınca Claude'un VDS erişimi de kapanır.")
+			}
 		case "4":
 			err = wizardClaude(p, exe)
 		case "5":
@@ -91,6 +93,26 @@ func cmdWizard(args []string) error {
 			fmt.Println("\nHATA:", err)
 		}
 	}
+}
+
+// wizardCheck tests the connection. While the live-view app is closed the app gate refuses the
+// call, so it offers to open the app first.
+func wizardCheck(p *consolex.Prompter) error {
+	err := cmdPing(nil)
+	if client.IsCode(err, client.CodeAppClosed) {
+		fmt.Println("İzleme uygulaması kapalı; kilit açıkken VDS'e bu komut satırı da bağlanamaz.")
+		if !p.Confirm("Canlı izleyiciyi şimdi açayım mı?", true) {
+			return nil
+		}
+		if err = startViewerApp(); err != nil {
+			return err
+		}
+		err = cmdPing(nil)
+	}
+	if err != nil {
+		return err
+	}
+	return cmdStatus(nil)
 }
 
 // wizardFirstRun walks a new user through the three remaining steps right after installing.
@@ -113,6 +135,9 @@ func wizardFirstRun(p *consolex.Prompter, exe string) {
 			fmt.Println("HATA:", err)
 		}
 	}
+	fmt.Println()
+	fmt.Println("Önemli: Claude'un VDS'e bağlanabilmesi için \"" + viewerTitle + "\" uygulaması açık olmalı")
+	fmt.Println("(Başlat menüsü ya da masaüstü kısayolu). Uygulamayı kapatınca Claude'un erişimi de kapanır.")
 }
 
 func wizardPair(p *consolex.Prompter) error {
