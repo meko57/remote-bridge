@@ -8,11 +8,11 @@
   for (const id of ['vds-name', 'vds-host', 'chip-conn', 'chip-desk', 'sel-quality', 'sel-fps', 'btn-rec', 'rec-label', 'btn-stop',
     'stop-label', 'live-tools', 'replay-tools', 'banner', 'banner-title', 'banner-text', 'stage', 'screen', 'empty', 'empty-text',
     'now', 'now-text', 'chk-shots', 'log', 'log-empty', 'st-idle', 'st-size', 'st-sep-rec', 'st-rec', 'replay-bar', 'rp-play',
-    'rp-play-ic', 'rp-time', 'rp-seek', 'rp-total', 'rp-speed', 'toast']) E[id] = $(id);
+    'rp-play-ic', 'rp-time', 'rp-seek', 'rp-total', 'rp-speed', 'toast', 'btn-settings', 'empty-link']) E[id] = $(id);
 
   const state = {
     mode: 'live', name: '', host: '', conn: { ok: false, msg: '' }, desktop: 'ready', control: { paused: false },
-    rec: { on: false }, meta: null, img: null, imgN: 0, wantN: 0, loading: false, sse: false,
+    rec: { on: false }, meta: null, img: null, imgN: 0, wantN: 0, loading: false, sse: false, noServer: false,
   };
   const rows = new Map();     // activity id -> row
   const descs = new Map();    // activity id -> description
@@ -274,6 +274,7 @@
     if (state.mode === 'replay') { E['chip-conn'].hidden = true; E['chip-desk'].hidden = true; return; }
     E['chip-conn'].hidden = false;
     const c = state.conn;
+    if (state.noServer) { setChip(E['chip-conn'], '', 'eşleşme yok'); E['chip-desk'].hidden = true; return; }
     if (c.ok) setChip(E['chip-conn'], 'ok', 'bağlı');
     else if (c.msg) setChip(E['chip-conn'], 'bad', c.msg);
     else setChip(E['chip-conn'], '', 'bağlanılıyor…');
@@ -293,10 +294,12 @@
       if (c.reason) t += ' Neden: ' + c.reason + '.';
       if (c.by) t += ' (' + c.by + ')';
       E['banner-text'].textContent = t;
+    } else if (state.mode === 'live' && state.noServer) {
+      b.hidden = true;
     } else if (state.mode === 'live' && !state.sse) {
       b.className = 'banner warn'; b.hidden = false;
       E['banner-title'].textContent = 'Görüntüleyici kapandı.';
-      E['banner-text'].textContent = 'Bu pencere artık güncellenmiyor; yeniden açmak için "vdsctl view" çalıştırın.';
+      E['banner-text'].textContent = 'Bu pencere artık güncellenmiyor; VdsBridge uygulamasını kapatıp yeniden açın.';
     } else if (state.mode === 'live' && state.conn.ok && state.desktop === 'none') {
       b.className = 'banner warn'; b.hidden = false;
       E['banner-title'].textContent = 'VDS\'te açık masaüstü oturumu yok.';
@@ -331,7 +334,9 @@
     const c = state.conn, dk = state.desktop;
     const spin = E.empty.querySelector('.spin');
     let msg = '', spinning = true, show = true;
+    E['empty-link'].hidden = true;
     if (state.mode === 'replay') { msg = 'Bu ana ait ekran görüntüsü yok.'; spinning = false; show = !state.img; }
+    else if (state.noServer) { msg = 'Henüz bir VDS ile eşleşilmedi.'; spinning = false; E['empty-link'].hidden = !E['btn-settings'] || E['btn-settings'].hidden; }
     else if (!c.ok) msg = c.msg ? c.msg + ' — yeniden deneniyor…' : 'VDS\'e bağlanılıyor…';
     else if (dk === 'none') { msg = 'VDS\'te açık masaüstü oturumu yok.'; spinning = false; }
     else if (dk === 'blocked') { msg = 'Ekran okuma şu an engelli.'; spinning = false; }
@@ -662,6 +667,9 @@
     state.control = h.control || { paused: false }; state.rec = h.rec || { on: false };
     setSelect(E['sel-fps'], h.fps || 3); setSelect(E['sel-quality'], h.quality || 'mid');
     state.sse = true;
+    state.noServer = !!h.no_server;
+    E['btn-settings'].hidden = !h.panel;
+    E['btn-stop'].disabled = state.noServer; E['btn-rec'].disabled = state.noServer;
     clearLog();
     for (const a of (h.history || [])) addActivity(a, false);
     if (h.frame) { state.meta = h.frame.meta; loadFrame(h.frame.n); if (h.frame.meta) tweenTo(h.frame.meta.cursor_x, h.frame.meta.cursor_y, 0); }

@@ -1,11 +1,12 @@
-# VdsBridge: PC tarafi (vdsctl) tek komutla kurulum.      ASCII-only on purpose (see docs/KURULUM.md).
+# VdsBridge: PC uygulamasi tek komutla kurulum.      ASCII-only on purpose (see docs/KURULUM.md).
 #
 #   PowerShell:  irm https://raw.githubusercontent.com/meko57/remote-bridge/main/scripts/get-vdsctl.ps1 | iex
-#   Belirli surum:  $env:VDSBRIDGE_VERSION = 'v0.2.0'; irm <ayni adres> | iex
+#   Belirli surum:  $env:VDSBRIDGE_VERSION = 'v0.3.0'; irm <ayni adres> | iex
 #
 # Ne yapar: vdsctl.exe'yi GitHub surumunden gecici bir klasore indirir, SHA256SUMS.txt ile dogrular,
-# kurulum sihirbazini baslatir (yonetici gerekmez; sizin kullanici klasorunuze kurar), gecici klasoru siler.
-# Claude'a baglama ve beceri dosyasi adimlarini sihirbaz size sorar; bu betik hicbirini kendisi yapmaz.
+# grafik kurulum penceresini acar (yonetici gerekmez; sizin kullanici klasorunuze kurar) ve pencere
+# kapaninca gecici klasoru siler. Kurma, eslestirme, Claude'a baglama adimlarinin hepsi o penceredeki
+# dugmelerdir; bu betik hicbirini kendisi yapmaz.
 # Her sey bu fonksiyonun icinde: indirme yarida kesilirse betik hic calismaz.
 
 function Install-VdsBridgeCtl {
@@ -37,8 +38,14 @@ function Install-VdsBridgeCtl {
         if ($want -ne $got) { throw "SHA-256 UYUSMUYOR (beklenen $want, indirilen $got); dosya calistirilmadi." }
         Write-Host "      dogrulandi: $got"
 
-        Write-Host '[3/3] Kurulum sihirbazi basliyor...'
-        & $exe setup
+        Write-Host '[3/3] Kurulum penceresi aciliyor; kurulumu orada tamamlayin.'
+        Write-Host '      (Pencereyi kapattiginizda ya da "Uygulamayi ac" dediginizde bu komut biter.)'
+        $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+        if (([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            Write-Host '      Not: PowerShell yonetici olarak acik. VdsBridge yonetici istemez; sorun yasarsaniz normal PowerShell kullanin.'
+        }
+        $p = Start-Process -FilePath $exe -ArgumentList 'setup' -PassThru
+        $p.WaitForExit()
     }
     finally {
         Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue

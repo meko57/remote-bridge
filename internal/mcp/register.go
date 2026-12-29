@@ -134,7 +134,7 @@ func (t *toolbox) registerStatus(s *Server) {
 				return errResult(err), nil
 			}
 			if len(profiles) == 0 {
-				return Text("No VDS is paired. On the VDS run `vdsagent pair`, then on this PC `vdsctl pair <string>`."), nil
+				return Text("No VDS is paired. On the VDS run `vdsagent pair`, then paste the printed string into the VdsBridge app on this PC."), nil
 			}
 			var b strings.Builder
 			for _, p := range profiles {

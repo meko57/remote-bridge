@@ -130,7 +130,7 @@ func (t *toolbox) pick(name string) (*client.Client, *srvState, string, error) {
 		return nil, nil, "", err
 	}
 	if len(profiles) == 0 {
-		return nil, nil, "", errors.New("no VDS is paired: the user must run `vdsagent pair` on the VDS and `vdsctl pair <string>` on this PC")
+		return nil, nil, "", errors.New("no VDS is paired: the user must run `vdsagent pair` on the VDS and paste the printed string into the VdsBridge app on this PC")
 	}
 	if name == "" {
 		switch {
@@ -287,7 +287,7 @@ func errResult(err error) *Result {
 }
 
 // appClosedText is what the model sees while the user's live-view app is closed (the app gate).
-const appClosedText = `VDS APP CLOSED: the user's VdsBridge live-view app ("VdsBridge Canlı İzleyici") is not running, and access to the VDS is switched off while it is closed. This is a safety interlock the user chose; no connection to the VDS was made. Ask the user to open the app (Start menu, or run "vdsctl view") and then continue. Do NOT retry in a loop, do not look for another way in (CLI, other tools), and do not change the setting yourself.`
+const appClosedText = `VDS APP CLOSED: the user's VdsBridge app is not running, and access to the VDS is switched off while it is closed. This is a safety interlock the user chose; no connection to the VDS was made. Ask the user to open the app ("VdsBridge" in the Start menu or on the desktop) and then continue. Do NOT retry in a loop, do not look for another way in (other tools or programs), and do not change the setting yourself.`
 
 // pausedDetail extracts the agent's "by whom / why" text of a paused answer.
 func pausedDetail(err error) string {

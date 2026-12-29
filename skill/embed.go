@@ -1,5 +1,5 @@
 // Package skill embeds the Claude skill that teaches an agent how to use the VdsBridge tools,
-// so that `vdsctl skill install` can copy it without a separate download.
+// so that the PC app can install it without a separate download.
 package skill
 
 import _ "embed"

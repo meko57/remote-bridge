@@ -155,7 +155,7 @@ func cmdDoctor(args []string) error {
 			r.add("BİLGİ", fmt.Sprintf("Oturum %d", s.ID), fmt.Sprintf("%s, %s (%s)", s.User, s.State, s.Station), "")
 		}
 		if userSessions == 0 {
-			r.add("UYARI", "Masaüstü oturumu", "açık kullanıcı oturumu yok: ekran/fare/klavye çalışmaz", "Uzak Masaüstü ile bir kez oturum açın; sonra vdsctl wake (veya vds_wake) kopuk oturumu konsola bağlar")
+			r.add("UYARI", "Masaüstü oturumu", "açık kullanıcı oturumu yok: ekran/fare/klavye çalışmaz", "Uzak Masaüstü ile bir kez oturum açın; sonra Claude'un vds_wake aracı kopuk oturumu konsola bağlar")
 		}
 	}
 	if root := os.Getenv("SystemRoot"); root != "" {

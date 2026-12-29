@@ -10,9 +10,9 @@ import (
 )
 
 // The app gate ties the AI agent's access to the live-view app: while the gate is on, every call
-// to a VDS from the MCP server or the CLI is refused (no connection is even opened) unless the
-// "VdsBridge Canlı İzleyici" app (vdsctl view) is running on this PC. Closing the app closes the
-// door; the app itself is exempt (its Source is "viewer").
+// to a VDS from the MCP server is refused (no connection is even opened) unless the VdsBridge app
+// is running on this PC. Closing the app closes the door; the app itself is exempt (its Source is
+// "viewer").
 //
 // Like the Stop button this is a guardrail against a misbehaving agent, not a security boundary:
 // a program running as the same Windows user could fake the app's presence or edit the setting.
@@ -26,12 +26,20 @@ type settings struct {
 	Gate *bool `json:"gate,omitempty"`
 }
 
-// GateEnabled reports whether VDS access requires the app to be open. The default is on; the
-// environment variable VDS_GATE=0 (tests, headless machines) or `vdsctl gate off` turn it off.
-// An unreadable settings file keeps the gate on.
-func GateEnabled(home string) bool {
+// GateEnvOff reports whether the environment variable VDS_GATE disables the gate (tests, headless
+// machines).
+func GateEnvOff() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("VDS_GATE"))) {
 	case "0", "off", "false", "no":
+		return true
+	}
+	return false
+}
+
+// GateEnabled reports whether VDS access requires the app to be open. The default is on; VDS_GATE=0
+// or the "Uygulama kilidi" setting in the app turn it off. An unreadable settings file keeps it on.
+func GateEnabled(home string) bool {
+	if GateEnvOff() {
 		return false
 	}
 	b, err := os.ReadFile(filepath.Join(home, settingsFile))
@@ -65,8 +73,8 @@ func AppGate(home string) func(source string) error {
 		if source == "viewer" || !GateEnabled(home) || ViewerOpen(home) {
 			return nil
 		}
-		return &APIError{Code: CodeAppClosed, Msg: "VdsBridge izleme uygulaması kapalı, bu yüzden VDS erişimi de kapalı. " +
-			"Başlat menüsünden \"VdsBridge Canlı İzleyici\"yi açın (ya da `vdsctl view`). Bu kilidi kaldırmak için kendi konsolunuzda `vdsctl gate off`."}
+		return &APIError{Code: CodeAppClosed, Msg: "VdsBridge uygulaması kapalı, bu yüzden VDS erişimi de kapalı. " +
+			"Başlat menüsünden ya da masaüstünden \"VdsBridge\"i açın. Bu kilidi kaldırmak için uygulamada Ayarlar > Uygulama kilidi."}
 	}
 }
 

@@ -92,7 +92,7 @@ func TestAppGateBlocksUntilViewerOpens(t *testing.T) {
 	if !client.IsCode(err, client.CodeAppClosed) {
 		t.Fatalf("closed app: want %s, got %v", client.CodeAppClosed, err)
 	}
-	if !strings.Contains(err.Error(), "Canlı İzleyici") {
+	if !strings.Contains(err.Error(), "VdsBridge") {
 		t.Fatalf("the message must tell the user which app to open: %v", err)
 	}
 	if _, err := c.SessionStatus(ctx); !client.IsCode(err, client.CodeAppClosed) {

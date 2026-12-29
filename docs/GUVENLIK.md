@@ -46,31 +46,36 @@ Bu önlemler riski **azaltır, ortadan kaldırmaz**. Hassas iş verisi olan bir 
 
 ## Canlı izleme, Durdur ve kayıt
 
-`vdsctl view` penceresi, Claude'un VDS'te ne yaptığını görmeniz ve gerekirse durdurmanız içindir. Neyi garanti ettiği ve etmediği:
+VdsBridge uygulamasının canlı izleme ekranı, Claude'un VDS'te ne yaptığını görmeniz ve gerekirse durdurmanız içindir. Neyi garanti ettiği ve etmediği:
 
 **Durdur (emniyet düğmesi)**
 
 * Açıkken ajan; `ping`, `info`, oturum durumu, etkinlik akışı ve durdurma anahtarının kendisi dışındaki her isteğe HTTP 423 (`paused`) döner ve çalışmakta olan istekleri iptal eder. MCP bunu Claude'a "kullanıcı durdurdu; tekrar deneme, kullanıcıya sor" diye iletir. Durum VDS'te `control.json` dosyasındadır: servis yeniden başlasa da korunur, dosya okunamazsa **durdurulmuş** sayılır (güvenli tarafa düşer).
 * **Yapmadığı şeyler**: `exec --bg` ile başlatılmış arka plan işlerini ve Claude'un daha önce açtığı programları kapatmaz; onları siz VDS'te kapatın (Görev Yöneticisi / `Stop-Process`) ya da devam edip `vds_job kill` ile durdurun. Durdurma sırasında ekranda yarım kalan bir işlem (açık bir iletişim kutusu, yarım yazılmış dosya) olabilir.
-* **Güvenlik sınırı değildir**: geçerli bir istemci sertifikasına (veya bu PC'de aynı Windows kullanıcısıyla kabuk çalıştırabilen bir ajana) sahip biri, durdurma anahtarını kaldırabilir. Claude'un MCP araçlarında ve `vdsctl` komutlarında "devam et" yoktur; devam yalnızca izleme penceresindeki düğmeyle veya VDS'te `vdsagent resume` ile olur, ama bu, kararlı bir saldırgana karşı değil, yanlış davranan bir ajana karşı koruma sağlar. Kesin kesme için `vdsagent stop` veya `vdsagent revoke <ad>` kullanın.
+* **Güvenlik sınırı değildir**: geçerli bir istemci sertifikasına (veya bu PC'de aynı Windows kullanıcısıyla kabuk çalıştırabilen bir ajana) sahip biri, durdurma anahtarını kaldırabilir. Claude'un MCP araçlarında "devam et" yoktur; devam yalnızca izleme ekranındaki düğmeyle veya VDS'te `vdsagent resume` ile olur, ama bu, kararlı bir saldırgana karşı değil, yanlış davranan bir ajana karşı koruma sağlar. Kesin kesme için `vdsagent stop` veya `vdsagent revoke <ad>` kullanın.
 
-**Uygulama kilidi (izleme uygulaması kapalıyken VDS erişimi kapalı)**
+**Uygulama kilidi (uygulama kapalıyken VDS erişimi kapalı)**
 
-* Varsayılan olarak, "VdsBridge Canlı İzleyici" çalışmıyorsa Claude (MCP) ve `vdsctl` komutları VDS'e **hiç bağlanmaz**: istemci, ağa çıkmadan, "izleme uygulaması kapalı" hatasıyla durur. Claude bunu "VDS APP CLOSED" olarak görür; kullanıcıdan uygulamayı açmasını ister, döngüyle yeniden denemez ve ayarı kendisi değiştirmez. Uygulama açıldığı an erişim açılır, kapandığı an kapanır.
+* Varsayılan olarak, VdsBridge uygulaması çalışmıyorsa Claude (MCP) VDS'e **hiç bağlanmaz**: istemci, ağa çıkmadan, "uygulama kapalı" hatasıyla durur. Claude bunu "VDS APP CLOSED" olarak görür; kullanıcıdan uygulamayı açmasını ister, döngüyle yeniden denemez ve ayarı kendisi değiştirmez. Uygulama açıldığı an erişim açılır, kapandığı an kapanır.
 * Uygulamanın "açık" olması, süreç çalıştığı sürece var olan, adı istemci klasörüne bağlı bir Windows muteksidir; süreç çökse veya sonlandırılsa Windows onu hemen bırakır (yarım kalmış kilit dosyası olmaz). Uygulamanın kendi çağrıları (`source: viewer`) kilide takılmaz, böylece Durdur düğmesi her zaman çalışır.
-* Kilidi kaldırmak (`vdsctl gate off`) yalnızca gerçek bir konsolda ve elle verilen onayla mümkündür; çıktısı yönlendirilmiş, konsolsuz çalışan bir ajan bunu yapamaz. Ayar `%APPDATA%\VdsBridge\settings.json` dosyasındadır; okunamayan dosya kilidi **açık** bırakır (kapatmaz).
+* Kilidi kaldırmak uygulamada **Ayarlar > Uygulama kilidi** ile olur; sayfadaki onaydan sonra ayrıca varsayılanı "Hayır" olan bir **Windows onay kutusu** çıkar, yani yalnızca sayfaya istek göndermek yetmez. MCP araçlarında bu ayarı değiştiren bir şey yoktur. Ayar `%APPDATA%\VdsBridge\settings.json` dosyasındadır; okunamayan dosya kilidi **açık** bırakır (kapatmaz).
 * **Güvenlik sınırı değildir**: Durdur düğmesi gibi, yanlış davranan veya siz izlemezken çalışan bir ajana karşı bir emniyet kilididir. Aynı Windows kullanıcısıyla kod çalıştırabilen bir program muteksi taklit edebilir ya da `settings.json`'u değiştirebilir; ayrıca kilit **yalnızca bu PC'deki istemci** içindir, VDS'in kendisi sertifikası geçerli bir istemciden gelen isteği yine yanıtlar. Kesin kesme için `vdsagent pause`, `vdsagent revoke <ad>` veya `vdsagent stop`.
 
-**İzleme penceresi (yalnızca okur)**
+**İzleme ekranı (VDS'i yalnızca okur)**
 
-* Fare veya klavye göndermez; VDS'e komut veya dosya yazmaz. Yaptığı tek değişiklik Durdur/Devam et'tir. Ekran görüntüsü ve etkinlik akışını okur.
-* Yerel sunucu yalnızca `127.0.0.1`'de, rastgele bir portta dinler. Adrese 128 bitlik, çalışma başına yeni bir anahtar gömülüdür; ilk açılışta `HttpOnly`, `SameSite=Strict` çereze çevrilir ve adresten kaldırılır. Başka bir sitedeki sayfa veya aynı PC'deki başka bir kullanıcı bu pencereye erişemez: anahtarsız istek 401, yabancı `Host` 403 (DNS rebinding), değiştirme isteklerinde `Origin` ve `X-Viewer` başlığı zorunlu, sıkı CSP (`default-src 'none'`), yalnızca 4 sabit dosya sunulur. Bu PC'de **aynı Windows kullanıcısıyla çalışan zararlı bir program** pencerenin içeriğini yine okuyabilir; bu, o kullanıcının zaten `vdsctl`'e erişebilmesinden daha kötü bir durum değildir.
+* VDS'e fare, klavye, komut veya dosya göndermez. VDS'te yaptığı tek değişiklik Durdur/Devam et'tir. Ekran görüntüsü ve etkinlik akışını okur.
+* Uygulama penceresi yerel bir web sayfasıdır (Edge/Chrome, ayrı bir tarayıcı profiliyle). Yerel sunucu yalnızca `127.0.0.1`'de, rastgele bir portta dinler. Adrese 128 bitlik, çalışma başına yeni bir anahtar gömülüdür; ilk açılışta `HttpOnly`, `SameSite=Strict` çereze çevrilir ve adresten kaldırılır. Başka bir sitedeki sayfa veya aynı PC'deki başka bir kullanıcı bu pencereye erişemez: anahtarsız istek 401, yabancı `Host` 403 (DNS rebinding), değiştirme isteklerinde `Origin` ve `X-Viewer` başlığı zorunlu, sıkı CSP (`default-src 'none'`), yalnızca sabit bir dosya listesi sunulur.
+
+**Ayarlar sayfası (bu PC'de değişiklik yapar)**
+
+* Kurma/kaldırma, eşleştirme, profil silme, Uzak Masaüstü penceresini açma, beceri dosyasını yazma, kilit ayarı ve `claude mcp add` aynı yerel sunucudan, yukarıdaki korumalarla yürütülür. Sayfadan serbest komut çalıştırılamaz; yalnızca bu sabit işlemler vardır. `claude mcp add` komutu önce gösterilir, **Çalıştır** denmeden çalışmaz.
+* Bu PC'de **aynı Windows kullanıcısıyla çalışan zararlı bir program** pencerenin içeriğini okuyabilir veya bu işlemleri tetikleyebilir; bu, o kullanıcının zaten exe'ye, anahtarlara ve ayar dosyalarına erişebilmesinden daha kötü bir durum değildir.
 * Pencere bağlıyken ekran görüntüsü ve etkinlik sorguları VDS tarafında tek tek denetim günlüğüne yazılmaz (saniyede birkaç kez gelirler); yalnızca **başarısız** olanlar yazılır. Durdur/Devam et ise `source: viewer` ile günlüğe girer.
 * İşlem günlüğünde Claude'un çalıştırdığı **komutlar** (ilk 400 karakter) ve yazdığı **metinler** görünür. Başka biri ekranınıza bakıyorsa bunu bilin; kayda yazılan metinlerin yerine karakter sayısı konur.
 
 **Kayıt (isteğe bağlı, varsayılan kapalı)**
 
-* `vdsctl view --record` veya penceredeki **Kayıt** düğmesi, `…\VdsBridge\recordings\<profil>-<tarih>\` klasörüne ekran görüntüleri (JPEG, en çok saniyede bir) ve olay günlüğü yazar. **Ekran görüntüleri VDS'in ekranındaki her şeyi içerebilir** (parolalar, e-postalar, dosyalar). Klasör yalnızca sizin Windows hesabınızın erişebileceği yerdedir ve MCP dosya araçları o klasörü okuyamaz; yine de gizli iş yaptığınız bir oturumu kaydetmeyin, işiniz bitince kayıtları silin.
+* Penceredeki **Kayıt** düğmesi, `…\VdsBridge\recordings\<profil>-<tarih>\` klasörüne ekran görüntüleri (JPEG, en çok saniyede bir) ve olay günlüğü yazar. **Ekran görüntüleri VDS'in ekranındaki her şeyi içerebilir** (parolalar, e-postalar, dosyalar). Klasör yalnızca sizin Windows hesabınızın erişebileceği yerdedir ve MCP dosya araçları o klasörü okuyamaz; yine de gizli iş yaptığınız bir oturumu kaydetmeyin, işiniz bitince kayıtları silin.
 * Yazılan metinler kayda **girmez** (`[12 karakter]`). Komut özetleri girer. Boyut sınırı 2 GiB; dolunca kayıt durur ve pencere bunu bildirir.
 * Kayıtlar şifrelenmez (BitLocker/EFS ayrı bir konudur). Kayıt VDS'te değil, bu PC'dedir.
 
@@ -84,13 +89,13 @@ Bu önlemler riski **azaltır, ortadan kaldırmaz**. Hassas iş verisi olan bir 
 
 `irm …/get-vdsagent.ps1 | iex` biçimindeki komutlar ("internetten betik indirip çalıştır") rahat ama bilinçli bir güven kararıdır. Ne olduğunu açıkça söyleyelim:
 
-* **Çalıştırdığınız şey ilk adımda yalnızca küçük bir betiktir** (`scripts/get-*.ps1`, yaklaşık 50 satır, yalnızca ASCII). Betik exe'yi GitHub sürümlerinden geçici bir klasöre indirir, `SHA256SUMS.txt` ile karşılaştırır, **uyuşmazsa ya da satır yoksa çalıştırmadan siler**, sonra sihirbazı açar ve geçici klasörü kaldırır. Betiğin tamamı tek bir işlevin içindedir; indirme yarıda kesilirse hiçbir şey çalışmaz (testi: `tests/oneliner.ps1`).
+* **Çalıştırdığınız şey ilk adımda yalnızca küçük bir betiktir** (`scripts/get-*.ps1`, yaklaşık 50 satır, yalnızca ASCII). Betik exe'yi GitHub sürümlerinden geçici bir klasöre indirir, `SHA256SUMS.txt` ile karşılaştırır, **uyuşmazsa ya da satır yoksa çalıştırmadan siler**, sonra kurucuyu açar (PC'de grafik pencere, VDS'te konsol sihirbazı) ve geçici klasörü kaldırır. Betiğin tamamı tek bir işlevin içindedir; indirme yarıda kesilirse hiçbir şey çalışmaz (testi: `tests/oneliner.ps1`).
 * **Özet dosyası aynı yerden gelir**: SHA-256 doğrulaması bozuk veya yarım indirmeyi ve yanlış dosyayı yakalar; ama GitHub hesabı/deposu ele geçirilirse saldırgan hem exe'yi hem özeti değiştirebilir. Bağımsız bir doğrulama için sürümlerdeki **derleme kanıtı** (build provenance, `actions/attest-build-provenance`) kullanılır: indirdiğiniz exe'nin bu depodaki iş akışından çıktığını `gh attestation verify .\vdsagent.exe --repo meko57/remote-bridge` ile denetleyebilirsiniz.
-* **Sabitleyin**: `main` dalındaki betik zamanla değişir. Belirli bir sürüme sabitlemek için betiğin adresinde `main` yerine etiketi (`v0.2.0`) yazın ve `$env:VDSBRIDGE_VERSION = 'v0.2.0'` tanımlayın. Şüpheliyseniz `| iex` kısmını silip betiği önce okuyun.
+* **Sabitleyin**: `main` dalındaki betik zamanla değişir. Belirli bir sürüme sabitlemek için betiğin adresinde `main` yerine etiketi (`v0.3.0`) yazın ve `$env:VDSBRIDGE_VERSION = 'v0.3.0'` tanımlayın. Şüpheliyseniz `| iex` kısmını silip betiği önce okuyun.
 * **`curl.exe` yolu** betik ve SHA-256 doğrulaması içermez; yalnızca GitHub'ın TLS sertifikasına güvenir. Daha az koruma, daha az hareketli parça.
 * **"Dosya indirmeden" kurulum, hiçbir şey indirmemek demek değildir**: komut yine bir exe indirir, yalnızca bunu sizin elle yapmanız gerekmez. Hiçbir hazır ikiliye güvenmek istemiyorsanız depoyu klonlayıp kaynaktan derleyin (`scripts/build.ps1`). Derlemeler bit düzeyinde birebir tekrarlanabilir değildir; bu yüzden kendi derlemenizin özeti sürümdekiyle aynı çıkmaz, sürümün kaynağını **provenance** kaydı doğrular.
 * **İmzasız ikililer**: exe'ler henüz kod imzalı değildir. Servis kurup güvenlik duvarı kuralı ekleyen imzasız bir Go ikilisi Defender'ın sezgisel taramasına takılabilir; tarayıcıyla inen dosyada SmartScreen ayrıca uyarır (`irm`/`curl` ile inen dosyada bu işaret yoktur, yani **Windows'un bu ek denetimi atlanır**; doğrulama yalnızca yukarıdaki özet ve provenance denetimidir). İleride SignPath Foundation (açık kaynak için ücretsiz) veya Azure Trusted Signing ile imzalamak mümkündür.
-* VDS'te yönetici onayı (UAC) sihirbazın kendisinden istenir; betik hiçbir ayarı sessizce değiştirmez. PC sihirbazı Claude'a kayıt ve beceri kurulumunu size sorar; sormadan yapmaz.
+* VDS'te yönetici onayı (UAC) sihirbazın kendisinden istenir; betik hiçbir ayarı sessizce değiştirmez. PC uygulaması Claude'a kayıt ve beceri kurulumunu yalnızca siz düğmesine basarsanız yapar.
 
 ## Bağımsız Claude oturumu: yeni hesap ne anlama gelir?
 
@@ -115,4 +120,4 @@ Bu önlemler riski **azaltır, ortadan kaldırmaz**. Hassas iş verisi olan bir 
 1. VDS'te: `vdsagent stop` (her şeyi keser) veya `vdsagent revoke <ad>`.
 2. `vdsagent logs --audit -n 500` ile yapılanları inceleyin.
 3. Gerekirse `vdsagent uninstall --purge --yes` ve yeniden `install` (yeni CA, tüm eşleşmeler geçersiz).
-4. PC ele geçirildiyse VDS'te ilgili istemciyi `revoke` edin; PC'de `vdsctl remove <ad>`.
+4. PC ele geçirildiyse VDS'te ilgili istemciyi `revoke` edin; PC'de uygulamada o VDS'in yanındaki **Sil** düğmesine basın.

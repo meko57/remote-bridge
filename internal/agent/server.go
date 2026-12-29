@@ -484,7 +484,7 @@ func (s *Server) route(pattern string, auth bool, feature string, h http.Handler
 		}()
 		if auth {
 			if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
-				writeErr(sw, http.StatusUnauthorized, "no_cert", "istemci sertifikası gerekli (önce 'vdsctl pair')")
+				writeErr(sw, http.StatusUnauthorized, "no_cert", "istemci sertifikası gerekli (önce VdsBridge uygulamasından eşleştirin)")
 				return
 			}
 			fp := pki.Fingerprint(r.TLS.PeerCertificates[0])

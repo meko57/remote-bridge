@@ -1,3 +1,7 @@
+//go:build devcli
+
+// The console commands of the developer build (see cli_dev.go); not part of the releases.
+
 package main
 
 import (
@@ -33,7 +37,6 @@ func cmdPair(args []string) error {
 	fmt.Printf("Eşleşildi: %s (%s, port %d)\n", p.Name, strings.Join(p.Hosts, ", "), p.Port)
 	fmt.Printf("CA parmak izi: %s\n", p.CAFP)
 	fmt.Println("Özel anahtar bu PC'de DPAPI ile korunur ve hiçbir yere gönderilmez.")
-	fmt.Println("Sonraki adım: \"VdsBridge Canlı İzleyici\" uygulamasını açın (vdsctl view), sonra  vdsctl status  ve  vdsctl mcp-config claude-code")
 	return nil
 }
 
@@ -125,7 +128,7 @@ func cmdStatus(args []string) error {
 	f := info.Features
 	fmt.Printf("Özellikler: exec=%v dosya=%v masaüstü=%v pano=%v\n", f.Exec, f.Files, f.Desktop, f.Clipboard)
 	if info.Control.Paused {
-		fmt.Printf("DURDURULDU: Claude'un işlemleri reddediliyor (%s %s). Açmak için 'vdsctl view' penceresindeki Devam et düğmesi veya VDS'te 'vdsagent resume'.\n", info.Control.By, info.Control.Reason)
+		fmt.Printf("DURDURULDU: Claude'un işlemleri reddediliyor (%s %s). Açmak için VdsBridge penceresindeki Devam et düğmesi veya VDS'te 'vdsagent resume'.\n", info.Control.By, info.Control.Reason)
 	}
 	h := info.Session.Helper
 	if h.Ready {

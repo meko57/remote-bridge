@@ -1,14 +1,14 @@
 package main
 
 import (
-	"errors"
+	"bytes"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unsafe"
 
@@ -16,35 +16,40 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"vdsbridge/internal/client"
-	"vdsbridge/internal/consolex"
 	"vdsbridge/internal/proto"
 	"vdsbridge/internal/winx"
 )
 
 // The PC-side installer: copies vdsctl.exe into the user's own program folder (no administrator
-// rights), puts it on the user's PATH, adds Start Menu shortcuts and an "Apps & features" entry.
-// Nothing outside the user's profile (HKCU, %LOCALAPPDATA%, the user's Start Menu) is touched.
+// rights), adds a "VdsBridge" shortcut to the Start menu and the desktop and an entry in Windows'
+// "Installed apps". Nothing outside the user's profile (HKCU, %LOCALAPPDATA%, the user's Start
+// menu and desktop) is touched.
 
 const (
 	exeName      = "vdsctl.exe"
 	uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\VdsBridge`
 	envKey       = `Environment`
+	appLnk       = "VdsBridge.lnk"
+	appDesc      = "VdsBridge: VDS eslestirme ve canli izleme. Bu uygulama acikken Claude VDS'e erisebilir."
 )
+
+// What version 0.2 created; removed when found. (It also had a Start menu folder of this name.)
+var legacyLnks = []string{"VdsBridge Canlı İzleyici.lnk", "VdsBridge Yönetim.lnk"}
+
+const legacyMenuFolder = "VdsBridge"
 
 type installOpts struct {
 	Dir       string // program folder
-	UserPath  bool   // add Dir to the user's PATH
-	Shortcuts bool   // Start Menu shortcuts
-	Desktop   bool   // a desktop shortcut for the live-view app
-	Register  bool   // "Apps & features" entry
+	Shortcuts bool   // Start menu shortcut
+	Desktop   bool   // desktop shortcut
+	Register  bool   // "Installed apps" entry
 	// overridable for tests
 	RegKey     string
-	MenuDir    string
+	MenuDir    string // the Start menu's Programs folder
 	DesktopDir string
 	EnvPath    func() (string, error) // current user PATH (raw)
 	SetPath    func(string) error
 	Out        io.Writer
-	SkipCopy   bool
 }
 
 func defaultInstallDir() string {
@@ -60,7 +65,7 @@ func startMenuDir() string {
 	if base == "" {
 		base = filepath.Join(os.Getenv("USERPROFILE"), "AppData", "Roaming")
 	}
-	return filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "VdsBridge")
+	return filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs")
 }
 
 func (o *installOpts) fill() {
@@ -83,7 +88,7 @@ func (o *installOpts) fill() {
 		o.SetPath = userPathSet
 	}
 	if o.Out == nil {
-		o.Out = os.Stdout
+		o.Out = io.Discard
 	}
 }
 
@@ -94,11 +99,6 @@ func desktopDir() string {
 	}
 	return filepath.Join(os.Getenv("USERPROFILE"), "Desktop")
 }
-
-const (
-	viewerLnk  = "VdsBridge Canlı İzleyici.lnk"
-	viewerDesc = "Claude'un VDS'te ne yaptığını canlı izler (Durdur düğmesiyle). Bu uygulama açıkken Claude VDS'e erişebilir, kapatınca erişemez."
-)
 
 // installedExe is where the installed copy lives.
 func installedExe() string { return filepath.Join(defaultInstallDir(), exeName) }
@@ -114,7 +114,8 @@ func runningInstalled() bool {
 	return err1 == nil && err2 == nil && os.SameFile(a, b)
 }
 
-// installSelf copies this exe to the program folder and wires it into the user's environment.
+// installSelf copies this exe to the program folder and adds what was asked for. Only a failed
+// copy is an error; everything else is reported to o.Out and skipped.
 func installSelf(o installOpts) (string, error) {
 	o.fill()
 	self, err := os.Executable()
@@ -122,157 +123,129 @@ func installSelf(o installOpts) (string, error) {
 		return "", err
 	}
 	dst := filepath.Join(o.Dir, exeName)
-	fmt.Fprintln(o.Out, "1/4 Program dosyası")
-	if !o.SkipCopy {
-		if err := winx.CopyExe(self, dst); err != nil {
-			return "", fmt.Errorf("program kopyalanamadı: %w", err)
+	if err := winx.CopyExe(self, dst); err != nil {
+		return "", fmt.Errorf("program kopyalanamadı: %w", err)
+	}
+	fmt.Fprintln(o.Out, "✓ Program kopyalandı:", dst)
+
+	// version 0.2 put a command line on the user's PATH; this version has none
+	if changed, err := removeFromUserPath(o, o.Dir); err == nil && changed {
+		fmt.Fprintln(o.Out, "✓ Eski PATH girdisi kaldırıldı")
+	}
+	if o.Shortcuts || o.Desktop {
+		removeLegacyShortcuts(o)
+	}
+	shortcut := func(dir, where string) {
+		err := os.MkdirAll(dir, 0o755)
+		if err == nil {
+			err = makeLnk(filepath.Join(dir, appLnk), dst, appDesc)
 		}
+		if err != nil {
+			fmt.Fprintf(o.Out, "! %s kısayolu eklenemedi: %v\n", where, err)
+			return
+		}
+		fmt.Fprintf(o.Out, "✓ %s kısayolu eklendi: VdsBridge\n", where)
 	}
-	fmt.Fprintln(o.Out, "    ", dst)
-
-	fmt.Fprintln(o.Out, "2/4 PATH (yalnızca sizin hesabınız)")
-	if !o.UserPath {
-		fmt.Fprintln(o.Out, "     atlandı")
-	} else if changed, err := addToUserPath(o, o.Dir); err != nil {
-		fmt.Fprintln(o.Out, "     UYARI:", err)
-	} else if changed {
-		fmt.Fprintln(o.Out, "     eklendi: yeni açılan PowerShell/cmd pencerelerinde 'vdsctl' yazabilirsiniz")
-	} else {
-		fmt.Fprintln(o.Out, "     zaten ekli")
-	}
-
-	fmt.Fprintln(o.Out, "3/4 Başlat menüsü")
-	if !o.Shortcuts {
-		fmt.Fprintln(o.Out, "     atlandı")
-	} else if err := makeShortcuts(o, dst); err != nil {
-		fmt.Fprintln(o.Out, "     UYARI:", err)
-	} else {
-		fmt.Fprintln(o.Out, "     ", o.MenuDir)
+	if o.Shortcuts {
+		shortcut(o.MenuDir, "Başlat menüsü")
 	}
 	if o.Desktop {
-		_ = os.MkdirAll(o.DesktopDir, 0o755)
-		if err := makeLnk(filepath.Join(o.DesktopDir, viewerLnk), dst, "view --gui", viewerDesc, 7); err != nil {
-			fmt.Fprintln(o.Out, "     UYARI (masaüstü kısayolu):", err)
-		} else {
-			fmt.Fprintln(o.Out, "      masaüstü kısayolu eklendi:", strings.TrimSuffix(viewerLnk, ".lnk"))
-		}
+		shortcut(o.DesktopDir, "Masaüstü")
 	}
-
-	fmt.Fprintln(o.Out, "4/4 Uygulamalar ve özellikler")
-	if !o.Register {
-		fmt.Fprintln(o.Out, "     atlandı")
-	} else if err := registerUninstall(o, dst); err != nil {
-		fmt.Fprintln(o.Out, "     UYARI:", err)
-	} else {
-		fmt.Fprintln(o.Out, "      kaldırma girdisi eklendi (Ayarlar > Uygulamalar > VdsBridge)")
+	if o.Register {
+		if err := registerUninstall(o, dst); err != nil {
+			fmt.Fprintln(o.Out, "! Kaldırma girdisi eklenemedi:", err)
+		} else {
+			fmt.Fprintln(o.Out, "✓ Ayarlar › Uygulamalar listesine eklendi")
+		}
 	}
 	return dst, nil
 }
 
-func cmdInstall(args []string) error {
-	fs, _ := newFS("install")
-	dir := fs.String("dir", "", "kurulum klasörü (varsayılan: %LOCALAPPDATA%\\Programs\\VdsBridge)")
-	noPath := fs.Bool("no-path", false, "PATH'e ekleme")
-	noMenu := fs.Bool("no-shortcuts", false, "Başlat menüsü kısayolları ekleme")
-	noDesk := fs.Bool("no-desktop", false, "masaüstüne kısayol ekleme")
-	noReg := fs.Bool("no-register", false, "'Uygulamalar ve özellikler' girdisi ekleme")
-	if _, err := parseInterspersed(fs, args); err != nil {
-		return err
+func removeLegacyShortcuts(o installOpts) {
+	folder := filepath.Join(o.MenuDir, legacyMenuFolder)
+	for _, n := range legacyLnks {
+		_ = os.Remove(filepath.Join(folder, n))
+		_ = os.Remove(filepath.Join(o.DesktopDir, n))
 	}
-	dst, err := installSelf(installOpts{Dir: *dir, UserPath: !*noPath, Shortcuts: !*noMenu, Desktop: !*noDesk && !*noMenu, Register: !*noReg})
-	if err != nil {
-		return err
-	}
-	fmt.Println("\nKurulum tamam:", dst)
-	fmt.Println("Sonraki adım: VDS'te çıkan eşleştirme dizesiyle  vdsctl pair vdsb1....")
-	fmt.Println("Claude'un VDS'e bağlanabilmesi için \"" + viewerTitle + "\" uygulaması (Başlat menüsü / masaüstü) açık olmalı;")
-	fmt.Println("kapatınca erişim de kapanır. Kilidi kaldırmak isterseniz kendi konsolunuzda:  vdsctl gate off")
-	return nil
+	_ = os.Remove(folder) // only succeeds when nothing else is in it
 }
 
-func cmdUninstall(args []string) error {
-	fs, _ := newFS("uninstall")
-	dir := fs.String("dir", "", "kurulum klasörü")
-	purge := fs.Bool("purge", false, "eşleşmeleri ve özel anahtarları da sil (geri alınamaz)")
-	yes := fs.Bool("yes", false, "onay sorma")
-	if _, err := parseInterspersed(fs, args); err != nil {
-		return err
-	}
-	if *purge && !*yes {
-		return errors.New("--purge eşleşmiş VDS'leri ve özel anahtarları geri alınamaz biçimde siler; onaylamak için --yes ekleyin")
-	}
-	o := installOpts{Dir: *dir}
-	o.fill()
-	if !*yes && consolex.Interactive() {
-		p := consolex.NewPrompter()
-		if !p.Confirm("VdsBridge (PC) kaldırılsın mı?", false) {
-			fmt.Println("Vazgeçildi.")
-			return nil
-		}
-		if !*purge && p.Confirm("Eşleşmiş VDS kayıtları ve özel anahtarlar da silinsin mi (geri alınamaz)?", false) {
-			*purge = true
-		}
-	}
-	return uninstallSelf(o, *purge)
-}
-
-func uninstallSelf(o installOpts, purge bool) error {
+// uninstallSelf removes the program, its shortcuts and its "Installed apps" entry. Pairings and
+// keys (the client home) are the caller's decision.
+func uninstallSelf(o installOpts) {
 	o.fill()
 	if changed, err := removeFromUserPath(o, o.Dir); err != nil {
-		fmt.Fprintln(o.Out, "PATH temizlenemedi:", err)
+		fmt.Fprintln(o.Out, "! PATH temizlenemedi:", err)
 	} else if changed {
-		fmt.Fprintln(o.Out, "PATH girdisi kaldırıldı")
+		fmt.Fprintln(o.Out, "✓ PATH girdisi kaldırıldı")
 	}
-	if err := os.RemoveAll(o.MenuDir); err == nil {
-		fmt.Fprintln(o.Out, "Başlat menüsü kısayolları kaldırıldı")
-	}
-	if err := os.Remove(filepath.Join(o.DesktopDir, viewerLnk)); err == nil {
-		fmt.Fprintln(o.Out, "masaüstü kısayolu kaldırıldı")
+	removeLegacyShortcuts(o)
+	for _, dir := range []string{o.MenuDir, o.DesktopDir} {
+		if err := os.Remove(filepath.Join(dir, appLnk)); err == nil {
+			fmt.Fprintln(o.Out, "✓ Kısayol kaldırıldı:", filepath.Join(dir, appLnk))
+		}
 	}
 	if err := registry.DeleteKey(registry.CURRENT_USER, o.RegKey); err == nil {
-		fmt.Fprintln(o.Out, "Uygulamalar ve özellikler girdisi kaldırıldı")
-	}
-	if purge {
-		home := client.ClientHome()
-		if err := os.RemoveAll(home); err != nil {
-			fmt.Fprintf(o.Out, "UYARI: %s silinemedi: %v\n", home, err)
-		} else {
-			fmt.Fprintln(o.Out, "eşleşmeler ve özel anahtarlar silindi:", home)
-			fmt.Fprintln(o.Out, "VDS tarafında da yetkiyi kaldırmak için VDS'te:  vdsagent revoke <ad>")
-		}
-	} else {
-		fmt.Fprintln(o.Out, "eşleşmeler korundu (yeniden kurarsanız çalışmaya devam eder); silmek için: vdsctl uninstall --purge --yes")
+		fmt.Fprintln(o.Out, "✓ Uygulama listesindeki girdi kaldırıldı")
 	}
 	removeProgramDir(o)
-	fmt.Fprintln(o.Out, "\nClaude'a eklediyseniz ayrıca kaldırın:  claude mcp remove vdsbridge")
-	return nil
+	fmt.Fprintln(o.Out, "Claude'a eklediyseniz oradan da kaldırın: claude mcp remove vdsbridge")
 }
 
-// removeProgramDir deletes vdsctl.exe and its folder. The running exe cannot delete itself, so
-// a detached helper does it a moment after this process ends. Only the files we installed are
-// removed, never the folder's other contents.
+// removeProgramDir deletes vdsctl.exe and its folder. A running exe cannot delete itself, so a
+// hidden helper does it once this process has ended. Only the files we installed are removed,
+// never the folder's other contents.
 func removeProgramDir(o installOpts) {
 	exe := filepath.Join(o.Dir, exeName)
 	for _, f := range []string{exe + ".old", exe + ".new"} {
 		_ = os.Remove(f)
 	}
-	if err := os.Remove(exe); err == nil {
+	if err := os.Remove(exe); err == nil || os.IsNotExist(err) {
 		_ = os.Remove(o.Dir)
-		fmt.Fprintln(o.Out, "program klasörü silindi:", o.Dir)
+		fmt.Fprintln(o.Out, "✓ Program klasörü silindi:", o.Dir)
 		return
 	}
-	// still in use (we are it): delete after we exit
-	script := fmt.Sprintf(`ping -n 3 127.0.0.1 >nul & del /f /q "%s" & rmdir "%s"`, exe, o.Dir)
-	cmd := exec.Command("cmd.exe", "/c", script)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW | windows.DETACHED_PROCESS}
+	// the paths travel in environment variables, never inside the script text
+	const script = `$ErrorActionPreference='SilentlyContinue';` +
+		`Wait-Process -Id ([int]$env:VB_PID) -Timeout 600;` +
+		`for($i=0;$i -lt 40;$i++){Remove-Item -LiteralPath $env:VB_EXE -Force;if(-not(Test-Path -LiteralPath $env:VB_EXE)){break};Start-Sleep -Milliseconds 500};` +
+		`if(-not(Get-ChildItem -LiteralPath $env:VB_DIR -Force)){Remove-Item -LiteralPath $env:VB_DIR -Force}`
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
+	cmd.Env = append(os.Environ(), "VB_PID="+strconv.Itoa(os.Getpid()), "VB_EXE="+exe, "VB_DIR="+o.Dir)
+	cmd.Dir = os.TempDir()
+	winx.NoWindow(cmd)
 	if err := cmd.Start(); err == nil {
-		fmt.Fprintln(o.Out, "program klasörü birkaç saniye içinde silinecek:", o.Dir)
+		fmt.Fprintln(o.Out, "✓ Program dosyası, uygulama kapanınca silinecek (Claude açıksa onu da kapatın):", o.Dir)
 	} else {
-		fmt.Fprintln(o.Out, "program klasörünü elle silebilirsiniz:", o.Dir)
+		fmt.Fprintln(o.Out, "! Program klasörünü elle silebilirsiniz:", o.Dir)
 	}
 }
 
-// ---- user PATH ----
+// uninstallDialog is what Windows' "Installed apps" starts: native questions, no console.
+func uninstallDialog() {
+	home := client.ClientHome()
+	if client.ViewerOpen(home) {
+		winx.MessageBox(appTitle, "Önce VdsBridge penceresini kapatın, sonra yeniden deneyin.", false)
+		return
+	}
+	if !winx.Confirm(appTitle, "VdsBridge bu bilgisayardan kaldırılsın mı?") {
+		return
+	}
+	var out bytes.Buffer
+	if winx.Confirm(appTitle, "Eşleşmiş VDS kayıtları ve özel anahtarlar da silinsin mi?\n\n"+
+		"Bu geri alınamaz. \"Hayır\" derseniz, yeniden kurduğunuzda eşleşmeler çalışmaya devam eder.") {
+		if err := os.RemoveAll(home); err != nil {
+			fmt.Fprintln(&out, "! Eşleşme klasörü silinemedi:", err)
+		} else {
+			fmt.Fprintln(&out, "✓ Eşleşmeler ve özel anahtarlar silindi (VDS'te ayrıca: vdsagent revoke <ad>)")
+		}
+	}
+	uninstallSelf(installOpts{Out: &out})
+	winx.MessageBox(appTitle, "VdsBridge kaldırıldı.\n\n"+out.String(), false)
+}
+
+// ---- user PATH (only to clean up the entry of version 0.2) ----
 
 func userPathGet() (string, error) {
 	k, err := registry.OpenKey(registry.CURRENT_USER, envKey, registry.QUERY_VALUE)
@@ -313,20 +286,6 @@ func samePath(a, b string) bool {
 	return strings.EqualFold(strings.TrimRight(strings.TrimSpace(a), `\/`), strings.TrimRight(strings.TrimSpace(b), `\/`))
 }
 
-// pathAdd appends dir to a PATH string unless it is already there.
-func pathAdd(cur, dir string) (string, bool) {
-	for _, e := range strings.Split(cur, ";") {
-		if samePath(e, dir) {
-			return cur, false
-		}
-	}
-	cur = strings.TrimRight(cur, ";")
-	if cur == "" {
-		return dir, true
-	}
-	return cur + ";" + dir, true
-}
-
 // pathRemove deletes every entry equal to dir.
 func pathRemove(cur, dir string) (string, bool) {
 	var keep []string
@@ -341,18 +300,6 @@ func pathRemove(cur, dir string) (string, bool) {
 	return strings.Join(keep, ";"), changed
 }
 
-func addToUserPath(o installOpts, dir string) (bool, error) {
-	cur, err := o.EnvPath()
-	if err != nil {
-		return false, err
-	}
-	next, changed := pathAdd(cur, dir)
-	if !changed {
-		return false, nil
-	}
-	return true, o.SetPath(next)
-}
-
 func removeFromUserPath(o installOpts, dir string) (bool, error) {
 	cur, err := o.EnvPath()
 	if err != nil {
@@ -365,34 +312,22 @@ func removeFromUserPath(o installOpts, dir string) (bool, error) {
 	return true, o.SetPath(next)
 }
 
-// ---- Start Menu and "Apps & features" ----
-
-func makeShortcuts(o installOpts, exe string) error {
-	if err := os.MkdirAll(o.MenuDir, 0o755); err != nil {
-		return err
-	}
-	if err := makeLnk(filepath.Join(o.MenuDir, viewerLnk), exe, "view --gui", viewerDesc, 7); err != nil {
-		return err
-	}
-	return makeLnk(filepath.Join(o.MenuDir, "VdsBridge Yönetim.lnk"), exe, "", "Eşleştirme, durum, Claude bağlantısı, kaldırma", 1)
-}
+// ---- shortcuts and "Installed apps" ----
 
 // makeLnk creates a .lnk through the shell's own COM object. The values travel in environment
 // variables, never inside the script text.
-func makeLnk(lnk, target, args, desc string, style int) error {
-	// WScript.Shell saves through the ANSI code page: a name such as "Canlı İzleyici" is mangled
-	// (or refused) on a machine whose code page lacks those letters. So it writes to an ASCII
-	// name first and Go, which is Unicode-clean, renames it to the real one.
+func makeLnk(lnk, target, desc string) error {
+	// WScript.Shell saves through the ANSI code page, which can mangle a file name. So it writes
+	// to a plain temporary name first and Go, which is Unicode-clean, renames it.
 	final := lnk
 	lnk = filepath.Join(filepath.Dir(final), fmt.Sprintf("vdsbridge-%d.lnk", time.Now().UnixNano()))
 	defer os.Remove(lnk)
 	script := `$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:VB_LNK);` +
-		`$s.TargetPath=$env:VB_TARGET;$s.Arguments=$env:VB_ARGS;$s.WorkingDirectory=$env:VB_DIR;` +
-		`$s.Description=$env:VB_DESC;$s.WindowStyle=[int]$env:VB_STYLE;$s.IconLocation=$env:VB_TARGET+',0';$s.Save()`
+		`$s.TargetPath=$env:VB_TARGET;$s.Arguments='';$s.WorkingDirectory=$env:VB_DIR;` +
+		`$s.Description=$env:VB_DESC;$s.IconLocation=$env:VB_TARGET+',0';$s.Save()`
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
-	cmd.Env = append(os.Environ(), "VB_LNK="+lnk, "VB_TARGET="+target, "VB_ARGS="+args,
-		"VB_DIR="+filepath.Dir(target), "VB_DESC="+desc, fmt.Sprintf("VB_STYLE=%d", style))
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	cmd.Env = append(os.Environ(), "VB_LNK="+lnk, "VB_TARGET="+target, "VB_DIR="+filepath.Dir(target), "VB_DESC="+desc)
+	winx.NoWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("kısayol oluşturulamadı: %v: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -414,7 +349,7 @@ func registerUninstall(o installOpts, exe string) error {
 		size = uint32(st.Size() / 1024)
 	}
 	for name, val := range map[string]string{
-		"DisplayName":     "VdsBridge (PC tarafı)",
+		"DisplayName":     "VdsBridge",
 		"DisplayVersion":  proto.Version,
 		"Publisher":       "VdsBridge",
 		"InstallLocation": filepath.Dir(exe),

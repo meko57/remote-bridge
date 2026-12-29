@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VdsBridge · Kurulum ve ayarlar</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/setup.css">
+</head>
+<body class="booting">
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><span class="brand-name">VdsBridge</span><span id="ver" class="ver"></span></div>
+  <div class="spacer"></div>
+  <a id="back" class="btn ghost" href="/" hidden>← Canlı izleme</a>
+</header>
+
+<main class="page">
+  <div id="hero" class="hero" hidden>
+    <h1 id="hero-title"></h1>
+    <p id="hero-text"></p>
+  </div>
+
+  <section id="card-install" class="card" aria-labelledby="h-install" hidden>
+    <div class="card-head"><span class="step" id="step-install">1</span><h2 id="h-install">Kurulum</h2><span id="badge-install" class="badge"></span></div>
+    <p id="install-text" class="lead"></p>
+    <ul id="install-list" class="plain">
+      <li>Program, <code id="install-dir"></code> klasörüne kopyalanır (yönetici yetkisi gerekmez, yalnızca sizin hesabınız).</li>
+    </ul>
+    <div class="opts" id="install-opts">
+      <label class="check"><input type="checkbox" id="opt-menu" checked><span>Başlat menüsüne ekle</span></label>
+      <label class="check"><input type="checkbox" id="opt-desktop" checked><span>Masaüstüne kısayol koy</span></label>
+      <label class="check"><input type="checkbox" id="opt-register" checked><span>Ayarlar › Uygulamalar listesinde göster (kaldırmak için)</span></label>
+    </div>
+    <div class="actions">
+      <button id="btn-install" class="btn primary" type="button">Kur</button>
+      <button id="btn-skip" class="btn link" type="button">Kurmadan kullan</button>
+    </div>
+    <pre id="install-log" class="log" hidden></pre>
+    <div id="install-done" class="done-box" hidden>
+      <strong>Kurulum tamam.</strong> Aşağıdan VDS ile eşleşip Claude'a bağlayabilirsiniz. Bittiğinde uygulamayı kurulu kopyadan açın.
+      <div class="actions"><button id="btn-launch" class="btn primary" type="button">Uygulamayı aç</button></div>
+    </div>
+  </section>
+
+  <section id="card-servers" class="card" aria-labelledby="h-servers">
+    <div class="card-head"><span class="step" id="step-servers">2</span><h2 id="h-servers">VDS ile eşleş</h2><span id="badge-servers" class="badge"></span></div>
+    <ul id="servers" class="servers"></ul>
+    <div id="servers-empty" class="muted" hidden>Henüz eşleşmiş bir VDS yok.</div>
+
+    <h3>Yeni VDS ekle</h3>
+    <ol class="how">
+      <li><strong>VDS'te</strong> PowerShell açıp bu tek komutu çalıştırın (dosyalar GitHub'dan indirilir ve doğrulanır; yönetici onayını kurulum kendisi ister):
+        <div class="cmd"><code id="vds-cmd"></code><button class="btn ghost small" type="button" data-copy="vds-cmd">Kopyala</button></div></li>
+      <li>Kurulum sonunda çıkan <code>vdsb1.</code> ile başlayan dizeyi buraya yapıştırın:</li>
+    </ol>
+    <textarea id="pair-code" rows="3" spellcheck="false" placeholder="vdsb1...."></textarea>
+    <div class="row">
+      <label class="field"><span>Ad (isteğe bağlı)</span><input id="pair-name" type="text" autocomplete="off" placeholder="VDS'in kendi adı kullanılır"></label>
+      <label class="field"><span>Uzak Masaüstü adresi (isteğe bağlı)</span><input id="pair-rdp" type="text" autocomplete="off" placeholder="varsayılan: ajan adresi"></label>
+    </div>
+    <div class="actions"><button id="btn-pair" class="btn primary" type="button">Eşleştir</button><span id="pair-msg" class="msg"></span></div>
+  </section>
+
+  <section id="card-claude" class="card" aria-labelledby="h-claude">
+    <div class="card-head"><span class="step" id="step-claude">3</span><h2 id="h-claude">Claude'a bağla</h2></div>
+    <p class="lead">Claude (veya başka bir MCP istemcisi) VdsBridge'i kendi başlatır: aşağıdaki ayarı bir kez ekleyin. VdsBridge hiçbir yapılandırmayı kendiliğinden değiştirmez; yalnızca "Ekle" düğmesine bastığınızda ve komutu gördükten sonra çalışır.</p>
+    <div class="tabs" id="agent-tabs" role="tablist"></div>
+    <div id="agent-panel" class="agent-panel">
+      <p id="agent-note" class="muted"></p>
+      <div class="cmd block"><pre id="agent-text"></pre><button class="btn ghost small" type="button" data-copy="agent-text">Kopyala</button></div>
+      <div id="claude-add" class="claude-add" hidden>
+        <div class="actions"><button id="btn-claude-add" class="btn primary" type="button">Claude Code'a ekle</button><span id="claude-msg" class="msg"></span></div>
+        <div id="claude-confirm" class="confirm" hidden>
+          <p>Şu komut çalıştırılacak (Claude Code'a kullanıcı kapsamında bir MCP sunucusu ekler):</p>
+          <pre id="claude-cmd"></pre>
+          <div class="actions"><button id="btn-claude-yes" class="btn primary" type="button">Çalıştır</button><button id="btn-claude-no" class="btn ghost" type="button">Vazgeç</button></div>
+        </div>
+      </div>
+    </div>
+    <h3>Claude beceri dosyası (skill)</h3>
+    <p class="muted">Claude'a araçların nasıl kullanılacağını öğreten kısa bir yönerge dosyası: <code id="skill-path"></code></p>
+    <div class="actions"><button id="btn-skill" class="btn ghost" type="button">Beceri dosyasını kur</button><span id="skill-state" class="msg"></span></div>
+    <div id="skill-confirm" class="confirm" hidden>
+      <p>Orada farklı bir <code>SKILL.md</code> var (kendi düzenlemeniz olabilir). Üzerine yazılsın mı?</p>
+      <div class="actions"><button id="btn-skill-yes" class="btn danger" type="button">Üzerine yaz</button><button id="btn-skill-no" class="btn ghost" type="button">Vazgeç</button></div>
+    </div>
+  </section>
+
+  <section id="card-gate" class="card" aria-labelledby="h-gate">
+    <div class="card-head"><span class="step ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.6"/><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2"/></svg></span><h2 id="h-gate">Uygulama kilidi</h2><span id="badge-gate" class="badge"></span></div>
+    <p class="lead" id="gate-text"></p>
+    <div class="actions"><button id="btn-gate" class="btn ghost" type="button"></button></div>
+    <div id="gate-confirm" class="confirm" hidden>
+      <p>Kilidi kapatırsanız Claude, VdsBridge penceresi kapalıyken de VDS'e erişebilir; "pencereyi kapatınca erişim biter" güvencesi kalkar. Emin misiniz?</p>
+      <div class="actions"><button id="btn-gate-yes" class="btn danger" type="button">Kilidi kapat</button><button id="btn-gate-no" class="btn ghost" type="button">Vazgeç</button></div>
+    </div>
+    <p class="muted fine">Bu kilit, Durdur düğmesi gibi bir emniyet önlemidir; aynı Windows kullanıcısıyla çalışan bir program ayarı değiştirebilir. Ayrıntı: GitHub deposunda docs/GUVENLIK.md.</p>
+  </section>
+
+  <section id="card-recs" class="card" aria-labelledby="h-recs" hidden>
+    <div class="card-head"><span class="step ic"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="4.2"/></svg></span><h2 id="h-recs">Kayıtlar</h2></div>
+    <p class="muted">Canlı izleme penceresindeki "Kayıt" ile aldığınız oturumlar. Yazılan metinler kayda girmez.</p>
+    <ul id="recs" class="servers"></ul>
+  </section>
+
+  <section id="card-remove" class="card danger-zone" aria-labelledby="h-remove" hidden>
+    <div class="card-head"><span class="step ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></span><h2 id="h-remove">Kaldır</h2></div>
+    <p class="muted">Programı, kısayolları ve Ayarlar listesindeki girdiyi siler.</p>
+    <label class="check"><input type="checkbox" id="opt-purge"><span>Eşleşmeleri ve özel anahtarları da sil (geri alınamaz; VDS tarafında ayrıca <code>vdsagent revoke</code> gerekir)</span></label>
+    <div class="actions"><button id="btn-remove" class="btn danger" type="button">VdsBridge'i kaldır</button></div>
+    <div id="remove-confirm" class="confirm" hidden>
+      <p id="remove-text"></p>
+      <div class="actions"><button id="btn-remove-yes" class="btn danger" type="button">Evet, kaldır</button><button id="btn-remove-no" class="btn ghost" type="button">Vazgeç</button></div>
+    </div>
+  </section>
+
+  <footer class="foot"><span id="foot-text"></span></footer>
+</main>
+
+<div id="toast" class="toast" hidden role="status"></div>
+<script src="/setup.js"></script>
+</body>
+</html>

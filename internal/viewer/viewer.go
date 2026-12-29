@@ -1,7 +1,7 @@
-// Package viewer is the PC-side live view of what an AI agent does on the VDS: a small local web
-// server (127.0.0.1 only, random token, cookie) that streams the VDS screen, the agent's mouse
-// cursor and its action log to a window opened by `vdsctl view`, offers a Stop button and can
-// record and replay sessions.
+// Package viewer is the window of the PC-side VdsBridge app: a small local web server (127.0.0.1
+// only, random token, cookie) that streams the VDS screen, the agent's mouse cursor and its action
+// log to an application window, offers a Stop button and can record and replay sessions. With a
+// Panel it also serves the setup and settings pages (install, pairing, Claude connection).
 //
 // The viewer only reads: it takes screenshots with cursor drawing off, long-polls the agent's
 // activity feed and flips the agent's pause switch. It never sends mouse or keyboard input.
@@ -56,6 +56,9 @@ type Options struct {
 	ReplayDir string // replay a recording instead of watching a VDS
 	Log       *log.Logger
 
+	// Panel, when set, adds the setup and settings pages (/setup and /api/panel/*) to the window.
+	Panel Panel
+
 	// IdleExit makes the viewer call OnIdle once the window has been connected and then stays
 	// disconnected for this long (the user closed the app window). StartGrace is how long to wait
 	// for the first connection. Both zero = never. The built-in browser's process exit is the
@@ -96,13 +99,17 @@ type Viewer struct {
 	lastChg   time.Time
 	pending   map[uint64]bool // activity ids that started and have not ended yet
 
+	runCtx       context.Context    // set by Run; the loops of an attached client hang below it
+	clientCancel context.CancelFunc // stops the loops of the current client
+	panelConns   int                // open /api/panel/events streams (the settings page is open)
+
 	hosts map[string]bool
 	port  int
 }
 
 func New(opt Options) (*Viewer, error) {
 	if opt.Log == nil {
-		opt.Log = log.New(os.Stderr, "vdsctl view: ", log.LstdFlags)
+		opt.Log = log.New(os.Stderr, "vdsbridge: ", log.LstdFlags)
 	}
 	if opt.FPS <= 0 {
 		opt.FPS = 3
@@ -161,9 +168,14 @@ func (v *Viewer) Run(ctx context.Context, ln net.Listener) error {
 		}
 	}()
 	if v.opt.ReplayDir == "" {
-		go v.activityLoop(ctx)
-		go v.frameLoop(ctx)
-		if v.opt.Record {
+		v.mu.Lock()
+		v.runCtx = ctx
+		c := v.opt.Client
+		v.mu.Unlock()
+		if c != nil {
+			v.startLoops(c)
+		}
+		if v.opt.Record && c != nil {
 			if _, err := v.startRecording(); err != nil {
 				v.log.Printf("kayıt başlatılamadı: %v", err)
 			}
@@ -197,7 +209,7 @@ func (v *Viewer) idleWatch(ctx context.Context) {
 			return
 		case now := <-tick.C:
 			v.mu.Lock()
-			n := len(v.subs)
+			n := len(v.subs) + v.panelConns
 			v.mu.Unlock()
 			switch {
 			case n > 0:
@@ -259,6 +271,9 @@ type helloMsg struct {
 	Frame   *frameMsg          `json:"frame,omitempty"`
 	History []rxActivity       `json:"history"`
 	Version string             `json:"version"`
+	// NoServer: no VDS is paired yet, so there is nothing to watch. Panel: the settings page exists.
+	NoServer bool `json:"no_server,omitempty"`
+	Panel    bool `json:"panel,omitempty"`
 }
 
 type connMsg struct {
@@ -282,9 +297,12 @@ type recMsg struct {
 
 func (v *Viewer) helloLocked() helloMsg {
 	h := helloMsg{Mode: "live", Name: v.opt.Name, Host: v.host, Conn: connMsg{OK: v.connOK, Msg: v.connMsg}, Desktop: v.desktop,
-		Control: v.ctrl, FPS: v.fps, Quality: v.quality, History: append([]rxActivity(nil), v.ring...), Version: proto.Version}
+		Control: v.ctrl, FPS: v.fps, Quality: v.quality, History: append([]rxActivity(nil), v.ring...), Version: proto.Version,
+		Panel: v.opt.Panel != nil}
 	if v.opt.ReplayDir != "" {
 		h.Mode = "replay"
+	} else if v.opt.Client == nil {
+		h.NoServer = true
 	}
 	if v.frame != nil {
 		h.Frame = &frameMsg{N: v.frameID, Meta: v.meta}
@@ -317,8 +335,82 @@ func (v *Viewer) setControl(st proto.ControlState) {
 
 // ---- background loops ----
 
-func (v *Viewer) activityLoop(ctx context.Context) {
-	c := v.opt.Client
+// startLoops runs the activity and screen loops for client c until Detach, a newer Attach or the end of Run.
+func (v *Viewer) startLoops(c *client.Client) {
+	v.mu.Lock()
+	if v.runCtx == nil {
+		v.mu.Unlock()
+		return
+	}
+	if v.clientCancel != nil {
+		v.clientCancel()
+	}
+	ctx, cancel := context.WithCancel(v.runCtx)
+	v.clientCancel = cancel
+	v.mu.Unlock()
+	go v.activityLoop(ctx, c)
+	go v.frameLoop(ctx, c)
+}
+
+// Attach makes the viewer watch client c (a VDS was paired or chosen while the window is open).
+// Every page that is connected gets a fresh hello, so it shows the new target.
+func (v *Viewer) Attach(c *client.Client, name string) {
+	c.Source = "viewer"
+	v.mu.Lock()
+	old := v.opt.Client
+	v.opt.Client, v.opt.Name = c, name
+	v.host = c.Host()
+	v.resetStateLocked()
+	v.mu.Unlock()
+	if old != nil && old != c {
+		old.Close()
+	}
+	v.startLoops(c)
+	v.emitHello()
+}
+
+// Detach stops watching (the VDS that was watched has been removed).
+func (v *Viewer) Detach() {
+	v.mu.Lock()
+	old := v.opt.Client
+	v.opt.Client, v.opt.Name, v.host = nil, "", ""
+	if v.clientCancel != nil {
+		v.clientCancel()
+		v.clientCancel = nil
+	}
+	v.resetStateLocked()
+	v.mu.Unlock()
+	if old != nil {
+		old.Close()
+	}
+	v.emitHello()
+}
+
+// Watching is the profile name that is being watched ("" = none).
+func (v *Viewer) Watching() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.opt.Client == nil {
+		return ""
+	}
+	return v.opt.Name
+}
+
+func (v *Viewer) resetStateLocked() {
+	v.ring, v.pending = nil, map[uint64]bool{}
+	v.frame, v.meta = nil, proto.ScreenMeta{}
+	v.connOK, v.connMsg, v.desktop, v.ctrl = false, "", "ready", proto.ControlState{}
+	v.lastAct, v.lastChg = time.Time{}, time.Time{}
+}
+
+func (v *Viewer) emitHello() {
+	v.mu.Lock()
+	h := v.helloLocked()
+	v.mu.Unlock()
+	v.emit("hello", h)
+}
+
+func (v *Viewer) activityLoop(ctx context.Context, c *client.Client) {
 	var epoch string
 	var after uint64
 	first := true // entries received right after (re)connecting are history, not live
@@ -389,8 +481,7 @@ func connText(err error) string {
 	return err.Error()
 }
 
-func (v *Viewer) frameLoop(ctx context.Context) {
-	c := v.opt.Client
+func (v *Viewer) frameLoop(ctx context.Context, c *client.Client) {
 	var lastHash uint64
 	for ctx.Err() == nil {
 		v.mu.Lock()
@@ -546,13 +637,28 @@ func (v *Viewer) Handler() http.Handler {
 	sub, _ := fs.Sub(webFS, "web")
 	static := http.FileServer(http.FS(sub))
 	mux.HandleFunc("/", v.guard(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" && r.URL.Path != "/app.js" && r.URL.Path != "/app.css" && r.URL.Path != "/favicon.svg" {
+		switch r.URL.Path {
+		case "/", "/app.js", "/app.css", "/favicon.svg":
+		case "/setup", "/setup.js", "/setup.css":
+			if v.opt.Panel == nil {
+				http.NotFound(w, r)
+				return
+			}
+			if r.URL.Path == "/setup" { // the file server would redirect "/setup.html"; serve it under the clean name
+				r.URL.Path = "/setup.html"
+			}
+		default:
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		static.ServeHTTP(w, r)
 	}))
+	if v.opt.Panel != nil {
+		mux.HandleFunc("GET /api/panel/state", v.guard(v.handlePanelState))
+		mux.HandleFunc("GET /api/panel/events", v.guard(v.handlePanelEvents))
+		mux.HandleFunc("POST /api/panel/{op}", v.guard(v.handlePanelOp))
+	}
 	mux.HandleFunc("GET /api/events", v.guard(v.handleEvents))
 	mux.HandleFunc("GET /api/frame", v.guard(v.handleFrame))
 	mux.HandleFunc("POST /api/pause", v.guard(v.handlePause))
@@ -581,12 +687,16 @@ func (v *Viewer) guard(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: v.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			to := "/"
+			if r.URL.Query().Get("p") == "setup" && v.opt.Panel != nil {
+				to = "/setup"
+			}
+			http.Redirect(w, r, to, http.StatusSeeOther)
 			return
 		}
 		ck, err := r.Cookie(cookieName)
 		if err != nil || subtle.ConstantTimeCompare([]byte(ck.Value), []byte(v.token)) != 1 {
-			http.Error(w, "oturum anahtarı yok: bu sayfayı 'vdsctl view' ile açın", http.StatusUnauthorized)
+			http.Error(w, "oturum anahtarı yok: bu sayfayı VdsBridge uygulamasından açın", http.StatusUnauthorized)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -670,8 +780,11 @@ func (v *Viewer) handleFrame(w http.ResponseWriter, r *http.Request) {
 }
 
 func (v *Viewer) handlePause(w http.ResponseWriter, r *http.Request) {
-	if v.opt.Client == nil {
-		http.Error(w, "oynatma kipinde VDS'e bağlı değil", http.StatusConflict)
+	v.mu.Lock()
+	c := v.opt.Client
+	v.mu.Unlock()
+	if c == nil {
+		http.Error(w, "VDS'e bağlı değil (oynatma kipi ya da henüz eşleşme yok)", http.StatusConflict)
 		return
 	}
 	var req proto.ControlRequest
@@ -685,7 +798,7 @@ func (v *Viewer) handlePause(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	st, err := v.opt.Client.SetPaused(ctx, req.Paused, reason)
+	st, err := c.SetPaused(ctx, req.Paused, reason)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
@@ -704,6 +817,10 @@ func (v *Viewer) handleRecord(w http.ResponseWriter, r *http.Request) {
 	}
 	if v.opt.ReplayDir != "" {
 		http.Error(w, "oynatma kipinde kayıt yapılmaz", http.StatusConflict)
+		return
+	}
+	if v.Watching() == "" {
+		http.Error(w, "kayıt için önce bir VDS ile eşleşin", http.StatusConflict)
 		return
 	}
 	if !req.On {

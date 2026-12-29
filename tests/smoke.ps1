@@ -1,15 +1,21 @@
 # VdsBridge duman testi: DERLENMIS exe'lerle (dist\) ucten uca, bu PC'de, yonetici gerekmeden.
 #   .\tests\smoke.ps1              hepsi (masaustu testi dahil)
 #   .\tests\smoke.ps1 -NoDesktop   masaustu (fare/klavye) testini atla
+#   .\tests\smoke.ps1 -Dist dist\deneme    baska klasordeki derlemeyi sina
 # Ajan 'vdsagent run' ile 127.0.0.1 uzerinde, gecici bir durum klasoruyle calisir; hicbir servis kurulmaz,
 # kullanicinin gercek VdsBridge/Claude yapilandirmasina dokunulmaz. Masaustu testi yalnizca kendi
 # actigi tkinter penceresini hedefler.
-param([switch]$NoDesktop, [switch]$KeepTemp)
+# Uygulamanin kendisi (pencereli vdsctl.exe) MCP ve app_smoke.py ile sinanir; komut satiri adimlari
+# yalniz testler icin derlenen dev\vdsctl-dev.exe ile yurutulur.
+param([switch]$NoDesktop, [switch]$KeepTemp, [string]$Dist = '')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$agentExe = Join-Path $repo 'dist\vdsagent.exe'
-$ctlExe = Join-Path $repo 'dist\vdsctl.exe'
-foreach ($f in $agentExe, $ctlExe) { if (-not (Test-Path $f)) { throw "yok: $f (once .\scripts\build.ps1)" } }
+if (-not $Dist) { $Dist = Join-Path $repo 'dist' }
+$Dist = (Resolve-Path $Dist).Path
+$agentExe = Join-Path $Dist 'vdsagent.exe'
+$appExe = Join-Path $Dist 'vdsctl.exe'
+$ctlExe = Join-Path $Dist 'dev\vdsctl-dev.exe'
+foreach ($f in $agentExe, $appExe, $ctlExe) { if (-not (Test-Path $f)) { throw "yok: $f (once .\scripts\build.ps1)" } }
 $py = (Get-Command python -ErrorAction Stop).Source
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
@@ -142,8 +148,8 @@ try {
     Check 'sertifikasiz / TLS1.2 / duz HTTP reddedilir' ($LASTEXITCODE -eq 0)
 
     # ---- MCP uyumlulugu
-    Write-Host "== MCP uyumlulugu (bagimsiz stdlib istemcisi)"
-    & $py -I -X utf8 (Join-Path $PSScriptRoot 'mcp_conformance.py') $ctlExe "$root\work\mcp"
+    Write-Host "== MCP uyumlulugu (bagimsiz stdlib istemcisi, pencereli vdsctl.exe ile)"
+    & $py -I -X utf8 (Join-Path $PSScriptRoot 'mcp_conformance.py') $appExe "$root\work\mcp"
     Check 'mcp_conformance.py' ($LASTEXITCODE -eq 0)
 
     # ---- durdurma anahtari (VDS tarafindan: vdsagent pause / resume)
@@ -163,26 +169,23 @@ try {
     $r = Ctl exec 'Write-Output y'
     Check 'devam ettikten sonra exec calisir' ($r.Code -eq 0 -and $r.Out -match 'y') ($r.Out + $r.Err)
 
-    # ---- uygulama kilidi: izleme uygulamasi kapaliyken VDS'e hicbir sey gitmez, aciksa gider
+    # ---- uygulama kilidi: VdsBridge uygulamasi kapaliyken VDS'e hicbir sey gitmez, aciksa gider
     Write-Host "== uygulama kilidi"
     $env:VDS_GATE = ''
     $r = Ctl ping
     Check 'kilit acik, uygulama kapali: ping reddedilir' ($r.Code -ne 0 -and (($r.Out + $r.Err) -match 'kapal')) ($r.Out + $r.Err)
     $r = Ctl exec 'Write-Output z'
     Check 'kilit acik, uygulama kapali: exec reddedilir' ($r.Code -ne 0 -and $r.Out -notmatch 'z') ($r.Out + $r.Err)
-    $r = Ctl gate
-    Check 'vdsctl gate durumu gosterir' ($r.Code -eq 0 -and $r.Out -match 'kilidi:') $r.Out
-    $r = Ctl gate off
-    Check 'vdsctl gate off konsolsuz (ajan gibi) reddedilir' ($r.Code -ne 0) ($r.Out + $r.Err)
-    $viewerProc = Start-Process -FilePath $ctlExe -ArgumentList @('view', '--no-open') -PassThru -WindowStyle Hidden `
-        -RedirectStandardOutput "$root\view-out.txt" -RedirectStandardError "$root\view-err.txt"
+    $env:VDSBRIDGE_URL_FILE = "$root\app-url.txt"   # uygulama pencere acmaz, adresini buraya yazar
+    $appProc = Start-Process -FilePath $appExe -PassThru
+    Remove-Item Env:VDSBRIDGE_URL_FILE
     $open = $false
     for ($i = 0; $i -lt 50 -and -not $open; $i++) {
         Start-Sleep -Milliseconds 200
         $open = ((Ctl ping).Code -eq 0)
     }
-    Check 'izleme uygulamasi acikken ping calisir' $open (Get-Content "$root\view-err.txt" -Raw)
-    $viewerProc.Kill(); $viewerProc.WaitForExit()
+    Check 'uygulama acikken ping calisir' $open
+    $appProc.Kill(); $appProc.WaitForExit()
     Start-Sleep -Milliseconds 300
     $r = Ctl ping
     Check 'uygulama kapaninca kilit yeniden kapanir' ($r.Code -ne 0) ($r.Out + $r.Err)
@@ -211,6 +214,13 @@ try {
     Check "vdsagent revoke $name" ($r.Code -eq 0) ($r.Out + $r.Err)
     $r = Ctl ping
     Check 'iptal sonrasi istemci baglanamaz' ($r.Code -ne 0) ($r.Out + $r.Err)
+
+    # ---- uygulamanin kurulum/ayar sayfasi: eslestirme, kurulum, kurulu kopyaya gecis
+    Write-Host "== uygulama (kurulum penceresinin sunucusu, pencere acilmaz)"
+    $r = Agt pair --host 127.0.0.1 --port $port
+    $appCode = [regex]::Match($r.Out, 'vdsb1\.[A-Za-z0-9_\-]+').Value
+    & $py -I -X utf8 (Join-Path $PSScriptRoot 'app_smoke.py') $appExe $appCode
+    Check 'app_smoke.py' ($LASTEXITCODE -eq 0)
 }
 catch {
     Write-Host "HATA: $_" -ForegroundColor Red
@@ -226,7 +236,7 @@ finally {
 }
 Write-Host ""
 Write-Host "== tek komut betikleri (tests\oneliner.ps1)"
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'oneliner.ps1')
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'oneliner.ps1') -Dist $Dist
 if ($LASTEXITCODE -ne 0) { $script:fails.Add("oneliner.ps1") }
 Write-Host ""
 Write-Host ("SMOKE: {0} gecti, {1} basarisiz" -f $script:passes, $script:fails.Count)

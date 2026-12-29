@@ -1,12 +1,15 @@
 // Package winx holds small Windows helpers shared by both programs: copying a running exe over
-// an installed one, and restarting the program with administrator rights.
+// an installed one, restarting the program with administrator rights, native dialogs and
+// starting child processes without a console window.
 package winx
 
 import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 )
@@ -88,6 +91,29 @@ func Elevate(exe string, args []string) error {
 // afterwards goes nowhere (and fails silently).
 func HideConsole() {
 	_, _, _ = windows.NewLazySystemDLL("kernel32.dll").NewProc("FreeConsole").Call()
+}
+
+// NoWindow keeps a console child (cmdkey, powershell, a .cmd shim) from flashing its own console
+// window when it is started by a program that has none.
+func NoWindow(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+}
+
+// Detached makes cmd a process of its own: it lives on after the one that started it.
+func Detached(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP}
+}
+
+// Confirm asks a yes/no question in a native Windows dialog whose default button is "No".
+func Confirm(title, text string) bool {
+	t, err1 := windows.UTF16PtrFromString(text)
+	c, err2 := windows.UTF16PtrFromString(title)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	const yesNo, warning, defaultNo, foreground, topmost, yes = 0x4, 0x30, 0x100, 0x10000, 0x40000, 6
+	r, err := windows.MessageBox(0, t, c, yesNo|warning|defaultNo|foreground|topmost)
+	return err == nil && r == yes
 }
 
 // MessageBox shows a small modal dialog. It is how a program without a console tells the user

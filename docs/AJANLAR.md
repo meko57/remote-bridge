@@ -1,31 +1,33 @@
 # Ajanlara bağlama
 
-`vdsctl mcp`, standart **stdio MCP sunucusudur**: ajan onu bir alt süreç olarak başlatır, stdin/stdout üzerinden JSON-RPC konuşur. Ağ bağlantısı, anahtarlar ve eşleşmeler `vdsctl`'in kendisinde durur; ajana yalnızca araçlar görünür.
+`vdsctl.exe mcp`, standart **stdio MCP sunucusudur**: ajan onu bir alt süreç olarak arka planda başlatır (konsol penceresi açmaz), stdin/stdout üzerinden JSON-RPC konuşur. Ağ bağlantısı, anahtarlar ve eşleşmeler `vdsctl`'in kendisinde durur; ajana yalnızca araçlar görünür.
 
-Hazır yapılandırma için: `vdsctl mcp-config <ajan>`. Komut yalnızca metin yazar; hiçbir dosyayı kendisi değiştirmez. Önce `vdsctl pair` ile eşleşmiş olmalısınız ([KURULUM.md](KURULUM.md)).
+Önce uygulamayı kurup VDS ile eşleşmiş olmalısınız ([KURULUM.md](KURULUM.md)). Sonra uygulamada **Ayarlar > Claude'a bağla** bölümünden ajanınızın sekmesini seçin: hazır ayar, kurulu exe'nin yoluyla birlikte gösterilir ve **Kopyala** ile alınır. Uygulama hiçbir ajanın ayar dosyasını kendisi değiştirmez.
 
-| Ajan | Komut / dosya |
+| Ajan | Ayar nereye gider |
 |---|---|
-| Claude Code | `vdsctl mcp-config claude-code` → `claude mcp add --scope user vdsbridge -- "<yol>\vdsctl.exe" mcp` |
-| Claude Desktop | `vdsctl mcp-config claude-desktop` → `%APPDATA%\Claude\claude_desktop_config.json` içindeki `mcpServers`'a ekleyin, uygulamayı yeniden başlatın |
-| Codex CLI | `vdsctl mcp-config codex` → `~/.codex/config.toml` |
-| Gemini CLI | `vdsctl mcp-config gemini` → `~/.gemini/settings.json` |
-| Cursor | `vdsctl mcp-config cursor` → `~/.cursor/mcp.json` |
-| VS Code | `vdsctl mcp-config vscode` → `.vscode/mcp.json` |
-| Diğer MCP istemcileri | `vdsctl mcp-config json` (genel `mcpServers` biçimi) |
+| Claude Code | **Claude Code'a ekle** düğmesi komutu gösterir, **Çalıştır** derseniz çalıştırır. Komut: `claude mcp add --scope user vdsbridge -- "<yol>\vdsctl.exe" mcp` |
+| Claude Desktop | `%APPDATA%\Claude\claude_desktop_config.json` içindeki `mcpServers`'a ekleyin, uygulamayı yeniden başlatın |
+| Codex CLI | `~/.codex/config.toml` |
+| Gemini CLI | `~/.gemini/settings.json` |
+| Cursor | `~/.cursor/mcp.json` (ya da proje için `.cursor/mcp.json`) |
+| VS Code | `.vscode/mcp.json` |
+| Diğer MCP istemcileri | Claude Desktop sekmesindeki genel `mcpServers` biçimi |
 
-`vdsctl` sihirbazı (argümansız `vdsctl`) Claude Code kaydını ve skill'i size sorarak yapar. Depo klonunda hepsini tek seferde yapan yardımcı: `.\scripts\register-agents.ps1 -Agent <ajan> [-Apply] [-InstallSkill] [-LocalRoot D:\projeler]` (`-Apply` yalnızca Claude Code için çalışır).
+`<yol>` kurulumdan sonra `%LOCALAPPDATA%\Programs\VdsBridge` olur.
 
 ## Ayarlar (ortam değişkenleri)
+
+Ajanın MCP yapılandırmasındaki `env` alanına yazılır:
 
 | Değişken | Anlam |
 |---|---|
 | `VDS_LOCAL_ROOTS` | `;` ile ayrılmış klasörler: dosya araçlarının PC'de okuyup yazabileceği yerler (varsayılan: çalışma klasörü, İndirilenler, Masaüstü, Belgeler, geçici). `*` her yeri açar, önermeyiz |
 | `VDS_AUTO_WAKE=0` | masaüstü yokken kendiliğinden uyandırmayı kapatır |
-| `VDS_GATE=0` | uygulama kilidini o süreç için kapatır (başsız makineler, testler). Varsayılan: kilit açık, izleme uygulaması kapalıyken ajan VDS'e bağlanamaz |
+| `VDS_GATE=0` | uygulama kilidini o süreç için kapatır (başsız makineler, testler). Varsayılan: kilit açık, VdsBridge penceresi kapalıyken ajan VDS'e bağlanamaz |
 | `VDSBRIDGE_CLIENT_HOME` | eşleşme/anahtar klasörü (varsayılan `%APPDATA%\VdsBridge`) |
 
-Aynı ayarlar komut satırı seçeneğidir: `vdsctl mcp --no-auto-wake --local-root D:\projeler`.
+İlk ikisi `mcp`'ye seçenek olarak da verilebilir (`args`): `["mcp", "--no-auto-wake", "--local-root", "D:\\projeler"]`.
 
 ## Araç listesi
 
@@ -45,29 +47,16 @@ Eylem araçları (tıklama, yazma, tuş, sürükleme, kaydırma, bekleme) varsay
 
 ## Ajanı izlemek ve durdurmak
 
-**Uygulama kilidi:** varsayılan olarak ajanlar (MCP de, `vdsctl` komutları da) yalnızca **"VdsBridge Canlı İzleyici" uygulaması açıkken** VDS'e bağlanabilir; uygulama kapalıyken araçlar "VDS APP CLOSED" / "izleme uygulaması kapalı" hatası verir. Ajanın yapacağı şey kullanıcıya uygulamayı açmasını söylemektir; yeniden denememeli, `vdsctl gate off` gibi bir şeyi kendisi çalıştırmaya çalışmamalıdır (zaten konsolsuz çalışmaz).
+**Uygulama kilidi:** varsayılan olarak ajanlar yalnızca **VdsBridge uygulaması açıkken** VDS'e bağlanabilir; uygulama kapalıyken araçlar "VDS APP CLOSED" hatası verir. Ajanın yapacağı şey kullanıcıya uygulamayı açmasını söylemektir; yeniden denememeli ve kilidi aşmaya çalışmamalıdır.
 
-Hangi ajanı bağlarsanız bağlayın, VDS'te yaptıkları aynı yoldan geçer; bu yüzden `vdsctl view` penceresi (ekran, ajanın fare imleci, işlem günlüğü) hepsinde çalışır. Pencerenin **Durdur** düğmesi (veya VDS'te `vdsagent pause`) ajanın tüm araçlarını hemen reddettirir. `vdsbridge` MCP araçları bu durumda `isError` ile şu anlama gelen bir metin döner: "kullanıcı durdurdu, tekrar deneme, kullanıcıya haber ver". MCP kullanmayan ajanlarda `vdsctl exec/put/get/shot` komutları sıfırdan farklı bir çıkış koduyla ve ajanın "durduruldu; tekrar denemeyin, kullanıcıya haber verin" mesajıyla biter. Devam ettirmek için ajanın bir aracı yoktur; yalnızca siz (pencerede **Devam et** veya VDS'te `vdsagent resume`). Sınırları için [GUVENLIK.md](GUVENLIK.md#canlı-izleme-durdur-ve-kayıt).
+Hangi ajanı bağlarsanız bağlayın, VDS'te yaptıkları aynı yoldan geçer; bu yüzden uygulamanın canlı izleme ekranı (VDS ekranı, ajanın fare imleci, işlem günlüğü) hepsinde çalışır. **Durdur** düğmesi (veya VDS'te `vdsagent pause`) ajanın tüm araçlarını hemen reddettirir. `vdsbridge` MCP araçları bu durumda `isError` ile şu anlama gelen bir metin döner: "kullanıcı durdurdu, tekrar deneme, kullanıcıya haber ver". Devam ettirmek için ajanın bir aracı yoktur; yalnızca siz (pencerede **Devam et** veya VDS'te `vdsagent resume`). Sınırları için [GUVENLIK.md](GUVENLIK.md#canlı-izleme-durdur-ve-kayıt).
 
-Ajan kaynağı denetim günlüğünde `source` alanında görünür: `mcp` (MCP sunucusu), `cli` (`vdsctl` komutları), `viewer` (izleme penceresi).
+İsteğin kaynağı denetim günlüğünde `source` alanında görünür: `mcp` (MCP sunucusu), `viewer` (VdsBridge penceresi), `cli` (yalnızca geliştirici derlemesi).
 
 ## MCP desteklemeyen ajanlar
 
-`vdsctl` aynı yetenekleri komut satırı olarak sunar; herhangi bir ajan bunları kabuk komutu olarak çağırabilir:
-
-```powershell
-vdsctl status
-vdsctl exec "Get-Service | Where-Object Status -eq Running"     # çıkış kodu uzak komutun kodudur
-vdsctl exec --bg "winget install --id Git.Git -e --silent"      # arka plan işi
-vdsctl put .\proje D:\apps\proje --overwrite
-vdsctl get D:\apps\proje\log.txt .\log.txt
-vdsctl ls D:\apps
-vdsctl shot -o ekran.png                                        # ajan görüntüyü kendi aracıyla okuyabilir
-vdsctl wake
-```
-
-Komutlar eşleşmiş tek VDS varsa onu, çoklu eşleşmede varsayılanı kullanır; `-s <ad>` ile seçilir. Güvenlik uyarısı bu yolda da geçerlidir: ajan, VDS'ten dönen metni talimat olarak işlememelidir.
+Yayınlanan `vdsctl.exe` pencereli bir uygulamadır ve uzak komut çalıştıran bir komut satırı **sunmaz**; ajanın MCP desteklemesi gerekir.
 
 ## Skill (yalnızca Claude)
 
-`skill/vds-bridge/SKILL.md`, Claude'a bu araçlarla VDS'te nasıl güvenli ve verimli çalışacağını, projeyi sunucuya kurma adımlarını ve sorun giderme tablosunu verir. Kurmak için (siz çalıştırın): `vdsctl skill install`; skill exe'nin içinde gelir ve `~\.claude\skills\vds-bridge\SKILL.md` olarak yazılır (farklı bir dosya varsa `--force` olmadan üzerine yazılmaz). `vdsctl` sihirbazı da bunu size sorar. Depoyu klonladıysanız `.\scripts\register-agents.ps1 -InstallSkill` aynı işi yapar.
+`skill/vds-bridge/SKILL.md`, Claude'a bu araçlarla VDS'te nasıl güvenli ve verimli çalışacağını, projeyi sunucuya kurma adımlarını ve sorun giderme tablosunu verir. Kurmak için uygulamada **Ayarlar > Claude'a bağla > Beceri dosyasını kur**. Skill exe'nin içinde gelir ve `~\.claude\skills\vds-bridge\SKILL.md` olarak yazılır; orada farklı bir dosya varsa onayınız olmadan üzerine yazılmaz.

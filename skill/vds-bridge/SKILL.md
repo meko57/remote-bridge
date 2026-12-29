@@ -14,13 +14,13 @@ The `vds_*` tools talk to a `vdsagent` service on the user's Windows Server 2022
 3. **Confirm before anything destructive or hard to undo**: deleting data, formatting, changing firewall/RDP/user accounts, stopping the VdsBridge service itself, rebooting, installing software the user did not ask for. Rebooting also drops the desktop session until it is woken again.
 4. Do not turn off or tamper with the audit log, the VdsBridge service, its firewall rule or its certificates.
 5. The lock screen and UAC prompts cannot be controlled remotely (secure desktop). Ask the user to deal with them on the machine, or avoid triggering them (the helper already runs elevated).
-6. **The user may be watching live** (`vdsctl view` shows the screen, your cursor, the commands you run and the text you type) and has a **Stop button**. If any `vds_*` tool answers "PAUSED BY THE USER", stop at once: do not retry, do not look for another route (shell, other server profile, CLI), tell the user what you were doing and what is left, and wait for them to say they resumed. You cannot resume it yourself and must not try.
-7. **Access is tied to the live-view app.** By default the VDS can only be reached while the user's "VdsBridge Canlı İzleyici" app is open. If any `vds_*` tool answers "VDS APP CLOSED", no connection was made: ask the user to open the app (Start menu, or `vdsctl view`) and wait. Do not retry in a loop, do not try the `vdsctl` CLI or other routes, and never try to switch the lock off (`vdsctl gate off` needs a human at a console).
+6. **The user may be watching live** (the VdsBridge app shows the screen, your cursor, the commands you run and the text you type) and has a **Stop button**. If any `vds_*` tool answers "PAUSED BY THE USER", stop at once: do not retry, do not look for another route (shell, other server profile), tell the user what you were doing and what is left, and wait for them to say they resumed. You cannot resume it yourself and must not try.
+7. **Access is tied to the VdsBridge app.** By default the VDS can only be reached while the app is open on the user's PC. If any `vds_*` tool answers "VDS APP CLOSED", no connection was made: ask the user to open "VdsBridge" (Start menu or desktop) and wait. Do not retry in a loop, do not look for other routes, and never try to switch the lock off (it is the user's setting inside the app).
 
 ## Start of a session
 
 1. `vds_servers` (which VDS exist), then `vds_status` (reachable? desktop session ready? disk/RAM).
-2. If `vds_status` says the desktop helper is not ready and you need the screen, call `vds_wake`. It attaches a disconnected session to the console, or signs in through Remote Desktop with credentials the user stored in Windows. If it fails with "no saved credential", tell the user to run `vdsctl wake --save-credentials --user <name>` themselves.
+2. If `vds_status` says the desktop helper is not ready and you need the screen, call `vds_wake`. It attaches a disconnected session to the console, or signs in through Remote Desktop with credentials the user stored in Windows. If it fails with "no saved credential", tell the user to store it themselves: in the VdsBridge app, Settings > the VDS > "RDP girişi", then tick "Remember me" in the Windows window that opens.
 3. Prefer shell tools; use the screen only for GUI-only work.
 
 ## Choosing the tool
@@ -61,14 +61,14 @@ Local PC paths for upload/download must be inside the allowed folders (working d
 | Symptom | Likely cause / action |
 |---|---|
 | `no desktop session` / `no_session` | Nobody is signed in or the session is disconnected: `vds_wake` |
-| `vds_wake` says no saved credential | User must store it: `vdsctl wake --save-credentials --user <name>` (Windows asks for the password) |
+| `vds_wake` says no saved credential | User must store it: VdsBridge app > Settings > the VDS > "RDP girişi", sign in with "Remember me" ticked (the password never passes through VdsBridge) |
 | Commands run as `ran_as: system` | The desktop helper is down, so the agent fell back to SYSTEM. User profile paths and per-user installs behave differently: wake the desktop first |
 | `no desktop session for the agent account "<name>" yet` | The VDS runs in dedicated-session mode: you work in a separate Windows account's session so your cursor does not clash with the user's. The user must sign in once with Remote Desktop as that account and close the window (X, not sign out); do not try to work around it by attaching another session. In this mode your home folder and `%USERPROFILE%` belong to that account, not to the user's own profile |
 | Everything fails with "unreachable" | VDS off, port blocked (Windows firewall or the provider's panel), the PC's IP is not on the agent's allow-list, or the service stopped. The user can run `vdsagent doctor` on the VDS |
 | Upload says the file exists | Pass `overwrite=true` only after confirming |
 | A command timed out | Re-run with `background=true` or a higher `timeout_sec` (max 3600) |
 | Click lands in the wrong place | You used old coordinates: take a new screenshot |
-| `VDS APP CLOSED` on every call | The live-view app is not running and the user's app lock is on. Ask the user to open "VdsBridge Canlı İzleyici"; nothing else helps, and the lock is theirs to change |
+| `VDS APP CLOSED` on every call | The VdsBridge app is not running and the user's app lock is on. Ask the user to open "VdsBridge"; nothing else helps, and the lock is theirs to change |
 | `PAUSED BY THE USER` on every call | The user pressed Stop in the live view (or ran `vdsagent pause`). Stop working, report where you left off, and wait; background jobs started earlier keep running, so mention them |
 
 ## Finishing

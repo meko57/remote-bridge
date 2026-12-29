@@ -27,10 +27,12 @@ jobs:
           $v = '${{ github.ref_name }}'.TrimStart('v')
           $env:CGO_ENABLED = '0'
           New-Item -ItemType Directory -Force dist | Out-Null
-          foreach ($n in 'vdsagent', 'vdsctl') {
-            go build -trimpath -ldflags "-s -w -X vdsbridge/internal/proto.Version=$v" -o "dist/$n.exe" "./cmd/$n"
-            if ($LASTEXITCODE) { throw "$n failed to build" }
-          }
+          $ld = "-s -w -X vdsbridge/internal/proto.Version=$v"
+          # vdsagent (the VDS side) is a console program, vdsctl (the PC app) a windowed one
+          go build -trimpath -ldflags $ld -o dist/vdsagent.exe ./cmd/vdsagent
+          if ($LASTEXITCODE) { throw "vdsagent failed to build" }
+          go build -trimpath -ldflags "$ld -H=windowsgui" -o dist/vdsctl.exe ./cmd/vdsctl
+          if ($LASTEXITCODE) { throw "vdsctl failed to build" }
           $lines = foreach ($f in 'vdsagent.exe', 'vdsctl.exe') {
             $h = (Get-FileHash "dist/$f" -Algorithm SHA256).Hash.ToLower()
             "$h  $f"

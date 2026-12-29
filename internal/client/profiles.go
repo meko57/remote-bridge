@@ -125,7 +125,7 @@ func (s *Store) Get(name string) (Profile, error) {
 		return Profile{}, err
 	}
 	if len(list) == 0 {
-		return Profile{}, errors.New("kayıtlı VDS yok; önce VDS'te 'vdsagent pair' çalıştırıp çıkan dizeyle 'vdsctl pair <dize>' yapın")
+		return Profile{}, errors.New("kayıtlı VDS yok; VDS'te 'vdsagent pair' çalıştırıp çıkan dizeyi VdsBridge uygulamasına yapıştırın")
 	}
 	if name == "" {
 		name = def
@@ -135,7 +135,7 @@ func (s *Store) Get(name string) (Profile, error) {
 		for _, p := range list {
 			names = append(names, p.Name)
 		}
-		return Profile{}, fmt.Errorf("birden çok VDS var (%s); 'server' belirtin veya 'vdsctl default <ad>' çalıştırın", strings.Join(names, ", "))
+		return Profile{}, fmt.Errorf("birden çok VDS var (%s); 'server' belirtin veya VdsBridge uygulamasında birini varsayılan yapın", strings.Join(names, ", "))
 	}
 	for _, p := range list {
 		if strings.EqualFold(p.Name, name) {

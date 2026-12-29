@@ -22,8 +22,10 @@ jobs:
           out=$(gofmt -l cmd internal skill)
           if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
       - run: go vet ./...
+      - run: go vet -tags devcli ./cmd/vdsctl
       - run: go test ./... -count=1
       - name: build both programs
         run: |
           go build -trimpath -o dist/vdsagent.exe ./cmd/vdsagent
-          go build -trimpath -o dist/vdsctl.exe ./cmd/vdsctl
+          go build -trimpath -ldflags "-H=windowsgui" -o dist/vdsctl.exe ./cmd/vdsctl
+          go build -trimpath -tags devcli -o dist/dev/vdsctl-dev.exe ./cmd/vdsctl

@@ -12,7 +12,7 @@ import (
 )
 
 // Version is stamped by the release build (-ldflags "-X vdsbridge/internal/proto.Version=…").
-var Version = "0.2.1"
+var Version = "0.3.0"
 
 const (
 	DefaultPort = 47443
@@ -20,7 +20,7 @@ const (
 	ServiceName = "VdsBridge"
 )
 
-// PairBundle is what `vdsagent pair` prints and `vdsctl pair` consumes.
+// PairBundle is what `vdsagent pair` prints and the PC app consumes.
 // It carries the CA certificate (so the client can authenticate the VDS) and a
 // single-use, short-lived token (so the VDS can authenticate the pairing request).
 type PairBundle struct {
@@ -342,7 +342,7 @@ type APIError struct {
 // ---- live view: activity feed and pause control ----
 
 // HeaderSource tells the agent which front-end a request comes from: "mcp" (an AI agent through
-// the MCP server), "cli" (vdsctl commands) or "viewer" (the live-view window; passive reads only).
+// the MCP server), "cli" (the developer console build) or "viewer" (the app window; passive reads only).
 const HeaderSource = "X-Vds-Source"
 
 // Activity is one entry of the agent's in-memory activity feed (what is being done on the VDS).

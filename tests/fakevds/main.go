@@ -1,10 +1,10 @@
 // fakevds is a test rig, not a product: it starts a real agent server (real mTLS, real activity feed,
 // real pause switch) on 127.0.0.1 whose "desktop" is a synthetic picture drawn in memory, pairs a
 // temporary client profile with it and, unless told otherwise, plays a "Claude" that clicks, types
-// and runs commands through the real API. It exists so that `vdsctl view` can be checked without
+// and runs commands through the real API. It exists so that the app's live view can be checked without
 // looking at anybody's real screen.
 //
-//	go run ./tests/fakevds            # prints the client home to use with `vdsctl view`
+//	go run ./tests/fakevds            # prints the client home to use with the app or vdsctl-dev
 package main
 
 import (

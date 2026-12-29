@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"vdsbridge/internal/proto"
+	"vdsbridge/internal/winx"
 )
 
 type WakeOptions struct {
@@ -129,7 +130,8 @@ func (c *Client) Wake(ctx context.Context, o WakeOptions) (WakeResult, error) {
 	return c.wakeViaRDP(ctx, o, res)
 }
 
-func (c *Client) rdpTarget() (string, int) {
+// RDPTarget is the address and port of the VDS's Remote Desktop.
+func (c *Client) RDPTarget() (string, int) {
 	host := c.P.RDPHost
 	if host == "" {
 		host = c.Host()
@@ -143,7 +145,9 @@ func (c *Client) rdpTarget() (string, int) {
 
 // SavedCredentialExists checks the Windows credential manager for a TERMSRV entry.
 func SavedCredentialExists(host string) bool {
-	out, err := exec.Command("cmdkey", "/list").Output()
+	cmd := exec.Command("cmdkey", "/list")
+	winx.NoWindow(cmd) // the app has no console; cmdkey must not flash one
+	out, err := cmd.Output()
 	if err != nil {
 		return false
 	}
@@ -159,11 +163,11 @@ func SaveCredentials(host, user string) error {
 }
 
 func (c *Client) wakeViaRDP(ctx context.Context, o WakeOptions, res WakeResult) (WakeResult, error) {
-	host, port := c.rdpTarget()
+	host, port := c.RDPTarget()
 	if !SavedCredentialExists(host) {
 		return res, fmt.Errorf("Windows Kimlik Bilgileri Yöneticisi'nde TERMSRV/%s için kayıtlı kimlik bilgisi yok. "+
-			"Bir kez kendiniz kaydedin: 'vdsctl wake --save-credentials --user <kullanıcı>' (parolayı Windows sorar) "+
-			"ya da mstsc'de bu VDS'e bağlanırken \"Kimlik bilgilerimi anımsa\" işaretleyin", host)
+			"Bir kez kendiniz kaydedin: VdsBridge'de Ayarlar > bu VDS > \"RDP girişi\" ile açılan Windows penceresinde "+
+			"giriş yaparken \"Kimlik bilgilerimi anımsa\" işaretleyin (parola VdsBridge'e uğramaz)", host)
 	}
 	if o.Wait <= 0 {
 		o.Wait = 120 * time.Second

@@ -51,8 +51,8 @@ func printPairing(home string, ttl time.Duration, hosts []string, port int, afte
 		exp = time.Duration(cfg.PairTTLMinutes) * time.Minute
 	}
 	fmt.Printf("Eşleştirme dizesi (%s geçerli, tek kullanımlık):\n\n%s\n\n", exp, s)
-	fmt.Println("Kendi bilgisayarınızda (PowerShell):")
-	fmt.Printf("  vdsctl pair %s\n\n", s)
+	fmt.Println("Kendi bilgisayarınızda VdsBridge uygulamasını açın ve bu dizeyi \"VDS ile eşleş\" alanına yapıştırın.")
+	fmt.Println()
 	fmt.Printf("Adresler: %s (port %d)\n", strings.Join(b.Hosts, ", "), b.Port)
 	fmt.Printf("CA parmak izi: %s\n", b.FP)
 	if cfg.PublicHost == "" && onlyPrivate(b.Hosts) {

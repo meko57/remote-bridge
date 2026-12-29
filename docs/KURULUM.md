@@ -1,16 +1,29 @@
 # Kurulum
 
-İki taraf var: **VDS** (ajan, Windows servisi) ve **bu PC** (`vdsctl`, Claude'un başlattığı MCP sunucusu). İkisi de **tek bir exe**dir ve kendi kurulum sihirbazını içerir; ayrıca betik, zip veya kurulum paketi yoktur.
+İki taraf var:
+
+* **Bu PC**: `vdsctl.exe`, **pencereli bir uygulama** (grafik kurucu, eşleştirme, canlı izleme). Komut satırı yoktur. Claude de MCP sunucusu olarak aynı dosyayı arka planda başlatır.
+* **VDS**: `vdsagent.exe`, **konsol programı** (hafif kalsın diye) ve Windows servisi.
+
+İkisi de **tek bir exe**dir; ayrıca zip veya kurulum paketi yoktur.
 
 ## 0. Önkoşullar
 
 * VDS: Windows Server 2022 (diğer 64 bit Windows sürümleri de çalışmalı), yönetici hesabı, Uzak Masaüstü ile erişim.
 * VDS'in dışarıdan erişilebilir bir **genel IP**'si veya alan adı ve **TCP 47443** portu (değiştirilebilir). Sağlayıcınızın web panelinde de güvenlik duvarı varsa orada da bu porta izin verin.
-* PC: Windows 10/11. PC tarafı kurulumu **yönetici istemez** (kendi kullanıcı klasörünüze kurulur).
+* PC: Windows 10/11, Microsoft Edge veya Google Chrome (uygulama penceresi bununla çizilir). PC tarafı kurulumu **yönetici istemez** (kendi kullanıcı klasörünüze kurulur).
 
 ## 1. Tek komutla kurulum (önerilen)
 
-Hiçbir dosyayı elle indirmeniz gerekmez: komut, exe'yi GitHub sürümünden geçici bir klasöre indirir, `SHA256SUMS.txt` ile **doğrular** (uyuşmazsa çalıştırmaz), sihirbazı başlatır ve işi bitince geçici klasörü siler.
+Hiçbir dosyayı elle indirmeniz gerekmez: komut, exe'yi GitHub sürümünden geçici bir klasöre indirir, `SHA256SUMS.txt` ile **doğrular** (uyuşmazsa çalıştırmaz), kurucuyu başlatır ve işi bitince geçici klasörü siler.
+
+**PC'de** (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/meko57/remote-bridge/main/scripts/get-vdsctl.ps1 | iex
+```
+
+Kurulum penceresi açılır (bölüm 2). PowerShell penceresi, kurucu kapanana kadar bekler.
 
 **VDS'te** (Uzak Masaüstü'nde PowerShell veya cmd açın; yönetici olmanız gerekmez, sihirbaz Windows onayını (UAC) kendisi ister):
 
@@ -30,23 +43,28 @@ Betiği hiç kullanmadan, yalnızca cmd'nin kendi `curl.exe`'siyle (Windows 10 1
 curl.exe -fsSL -o "%TEMP%\vdsagent.exe" https://github.com/meko57/remote-bridge/releases/latest/download/vdsagent.exe && "%TEMP%\vdsagent.exe"
 ```
 
-**PC'de** (PowerShell):
-
-```powershell
-irm https://raw.githubusercontent.com/meko57/remote-bridge/main/scripts/get-vdsctl.ps1 | iex
-```
-
-Belirli bir sürüme sabitlemek (önerilir; `main` değişebilir) için: `$env:VDSBRIDGE_VERSION = 'v0.2.0'` yazıp aynı komutu çalıştırın ve betik adresindeki `main` yerine `v0.2.0` koyun. Çalıştırmadan önce betiği okumak için komuttaki `| iex` kısmını silin: betik ekrana yazılır.
+Belirli bir sürüme sabitlemek (önerilir; `main` değişebilir) için: `$env:VDSBRIDGE_VERSION = 'v0.3.0'` yazıp aynı komutu çalıştırın ve betik adresindeki `main` yerine `v0.3.0` koyun. Çalıştırmadan önce betiği okumak için komuttaki `| iex` kısmını silin: betik ekrana yazılır.
 
 Neye güvendiğiniz ve sınırları: [GUVENLIK.md](GUVENLIK.md#tek-komutla-kurulum-neye-güveniyorsunuz).
 
-## 2. Exe'yi kendiniz indirerek (çift tıklama)
+Komut kullanmak istemezseniz [Releases](https://github.com/meko57/remote-bridge/releases/latest) sayfasından `vdsctl.exe` (PC) ve `vdsagent.exe` (VDS) dosyalarını indirip **çift tıklayın**; aynı kurucular açılır. İndirdiğiniz dosyayı `Get-FileHash .\vdsctl.exe` ile `SHA256SUMS.txt`'ye karşı denetleyebilirsiniz.
 
-Releases sayfasından `vdsagent.exe` (VDS için) ve `vdsctl.exe` (PC için) dosyalarını indirin, **çift tıklayın**. Argümansız çalışınca ikisi de sihirbaza açılır. İndirdiğiniz dosyanın `SHA256SUMS.txt` ile uyuştuğunu `Get-FileHash .\vdsagent.exe` ile denetleyebilirsiniz.
+## 2. PC: grafik kurucu
 
-### VDS sihirbazı (`vdsagent.exe`)
+Pencerede **Kur**'a basın. Üç seçenek işaretli gelir:
 
-Çift tıklayınca Windows onayı (UAC) istenir, sonra yönetici penceresinde sihirbaz açılır. Kurulu değilse şunları sorar (varsayılanlar köşeli parantezde):
+| Seçenek | Ne olur |
+|---|---|
+| (her zaman) | `vdsctl.exe` → `%LOCALAPPDATA%\Programs\VdsBridge\` |
+| Başlat menüsüne ekle | "VdsBridge" kısayolu; arama kutusuna "VdsBridge" yazınca da çıkar |
+| Masaüstüne kısayol koy | masaüstünde "VdsBridge" |
+| Ayarlar › Uygulamalar listesinde göster | Windows'tan kaldırabilmek için girdi |
+
+Yönetici yetkisi istenmez, PATH değiştirilmez. Kurulumdan sonra **Uygulamayı aç** düğmesi kurulu kopyayı başlatır. "Kurmadan kullan" ile indirdiğiniz dosyadan da çalıştırabilirsiniz (Claude'a eklemek için kurmak gerekir; geçici klasördeki dosya silinir).
+
+## 3. VDS sihirbazı (`vdsagent.exe`)
+
+Windows onayı (UAC) istenir, sonra yönetici penceresinde sihirbaz açılır. Kurulu değilse şunları sorar (varsayılanlar köşeli parantezde):
 
 1. Bu VDS'e dışarıdan hangi IP/alan adıyla ulaşılıyor? (adaptörde genel IP varsa kendisi önerir; hiçbir "IP öğrenme" sitesine bağlanmaz)
 2. Ajan portu `[47443]`
@@ -70,42 +88,24 @@ Eşleştirme dizesi 10 dakika geçerli ve tek kullanımlıktır. Süresi dolarsa
 
 Denetim: `vdsagent doctor` (servis, port, güvenlik duvarı, oturumlar, yardımcı, RDP kayıt ayarları).
 
-### PC sihirbazı (`vdsctl.exe`)
+## 4. Eşleşme ve Claude'a bağlama (uygulamada)
 
-Çift tıklayınca (veya PowerShell'de argümansız `vdsctl` yazınca) önce kurulum önerir. **Kur** derseniz:
+**Eşleşme.** "VDS ile eşleş" bölümüne `vdsb1.…` dizesini yapıştırın (satır sonları sorun olmaz), isterseniz bir ad verin, **Eşleştir**'e basın. **Sına** düğmesi bağlantıyı, VDS'in sürümünü ve masaüstünün hazır olup olmadığını gösterir. Birden çok VDS ekleyebilirsiniz; **İzle** ekrandakini, **Varsayılan yap** Claude'un adsız çağrılarda kullandığını seçer.
 
-| Adım | Ne olur |
-|---|---|
-| 1 | `vdsctl.exe` → `%LOCALAPPDATA%\Programs\VdsBridge\` |
-| 2 | Bu klasör **yalnızca sizin** PATH'inize eklenir (yeni pencerelerde `vdsctl` yazabilirsiniz) |
-| 3 | "VdsBridge Canlı İzleyici" kısayolu **Başlat menüsüne ve masaüstüne** (uygulama gibi açılır, konsol penceresi çıkmaz), ayrıca "VdsBridge Yönetim" Başlat menüsüne. Arama kutusuna "VdsBridge" yazınca da çıkar |
-| 4 | Ayarlar > Uygulamalar listesine kaldırma girdisi |
+Eşleşme sırasında PC'de bir anahtar çifti üretilir; VDS'e yalnızca sertifika isteği (CSR) gider, **özel anahtar PC'den çıkmaz** ve DPAPI ile bu Windows kullanıcısına bağlı saklanır. Profiller `%APPDATA%\VdsBridge` altındadır (`VDSBRIDGE_CLIENT_HOME` ile değiştirilebilir).
 
-Sonra sırayla sorar: eşleştirme dizesini yapıştırmak, Claude'a bağlamak (Claude Code'da `claude mcp add` komutunu **önce gösterir**, siz "evet" demeden çalıştırmaz), beceri dosyasını kurmak. Hiçbiri kendiliğinden yapılmaz. Düz komutlar: `vdsctl install [--dir klasör] [--no-path] [--no-shortcuts] [--no-desktop] [--no-register]`, `vdsctl uninstall [--purge --yes]`, `vdsctl skill install`.
+**Claude'a bağlama.** Bu adımı **siz** yaparsınız; uygulama hiçbir yapılandırmayı kendiliğinden değiştirmez. "Claude'a bağla" bölümünde ajanınızın sekmesini seçin:
 
-## 3. PC'de eşleşme
+* **Claude Code**: **Claude Code'a ekle** düğmesi çalıştırılacak komutu gösterir; **Çalıştır** demeden hiçbir şey olmaz. Elle yapmak isterseniz:
 
-Sihirbaz sorar; elle:
+  ```powershell
+  claude mcp add --scope user vdsbridge -- "$env:LOCALAPPDATA\Programs\VdsBridge\vdsctl.exe" mcp
+  ```
 
-```powershell
-vdsctl pair vdsb1.XXXXXXXX
-vdsctl status
-vdsctl shot -o vds.png
-```
+* **Diğer ajanlar**: gösterilen ayarı **Kopyala** ile alıp ilgili dosyaya yapıştırın ([AJANLAR.md](AJANLAR.md)).
+* **Beceri dosyasını kur**: Claude'a araçları nasıl kullanacağını öğreten dosyayı `~\.claude\skills\vds-bridge\SKILL.md` olarak yazar. Elinizle değiştirdiğiniz bir dosyanın üzerine sormadan yazmaz.
 
-Eşleşme sırasında PC'de bir anahtar çifti üretilir; VDS'e yalnızca sertifika isteği (CSR) gider, **özel anahtar PC'den çıkmaz** ve DPAPI ile bu Windows kullanıcısına bağlı saklanır. Profiller `%APPDATA%\VdsBridge` altındadır (`VDSBRIDGE_CLIENT_HOME` ile değiştirilebilir). Birden çok VDS'i `vdsctl pair … --name ad` ile ekleyebilir, `vdsctl default ad` ile varsayılanı seçebilirsiniz.
-
-## 4. Claude'a tanıtma
-
-Bu adımı **siz** yaparsınız; proje hiçbir yapılandırmayı kendiliğinden değiştirmez. En kolayı PC sihirbazı (`vdsctl`, menü 4 ve 5). Elle:
-
-```powershell
-vdsctl mcp-config claude-code                        # komutu yazar, çalıştırmaz
-claude mcp add --scope user vdsbridge -- "$env:LOCALAPPDATA\Programs\VdsBridge\vdsctl.exe" mcp
-vdsctl skill install                                 # ~\.claude\skills\vds-bridge\SKILL.md
-```
-
-Claude Desktop ve diğer ajanlar için [AJANLAR.md](AJANLAR.md). Kayıttan sonra Claude'u yeniden başlatın ve "VDS'imin durumuna bak" deyin.
+Kayıttan sonra Claude'u yeniden başlatın, **VdsBridge penceresini açık tutun** ve "VDS'imin durumuna bak" deyin.
 
 Yerel dosya araçları (`vds_file_upload/download`) varsayılan olarak yalnızca çalışma klasörü, İndirilenler, Masaüstü, Belgeler ve geçici klasörle sınırlıdır. Genişletmek için ortam değişkeni: `VDS_LOCAL_ROOTS=D:\projeler;D:\paylaşım`.
 
@@ -114,16 +114,10 @@ Yerel dosya araçları (`vds_file_upload/download`) varsayılan olarak yalnızca
 Ekran, fare ve klavye bir **oturum** ister. Uzak Masaüstü penceresini kapattığınızda oturum "kopuk" kalır; Windows kopuk oturumu çizmeyi bırakır ve ekran görüntüsü siyah gelir. VdsBridge bunu üç katmanla çözer:
 
 1. **Kendiliğinden**: oturum **8 saniye kesintisiz kopuk kalırsa** ajan oturumu `tscon <id> /dest:console` ile konsola bağlar. (Bekleme, sizin Uzak Masaüstü'ne yeniden bağlanmanızı bozmamak içindir; bkz. [MIMARI.md](MIMARI.md).) Kapatmak: `vdsagent config set auto_attach_console false`.
-2. **`vds_wake` / `vdsctl wake`**: aynı işi isteğe bağlı yapar. Hiç oturum yoksa (VDS yeni açıldı) PC'de `mstsc` ile Uzak Masaüstü oturumu açar, ajan oturumu konsola alır, mstsc kapanır.
-3. **Otomatik**: masaüstü aracı "oturum yok" hatası alırsa MCP sunucusu `vds_wake`'i bir kez dener (en çok 90 sn'de bir). Kapatmak: `VDS_AUTO_WAKE=0` veya `vdsctl mcp --no-auto-wake`.
+2. **`vds_wake`** (Claude'un aracı): aynı işi isteğe bağlı yapar. Hiç oturum yoksa (VDS yeni açıldı) PC'de `mstsc` ile Uzak Masaüstü oturumu açar, ajan oturumu konsola alır, mstsc kapanır.
+3. **Otomatik**: masaüstü aracı "oturum yok" hatası alırsa MCP sunucusu `vds_wake`'i bir kez dener (en çok 90 sn'de bir). Kapatmak: `VDS_AUTO_WAKE=0` ortam değişkeni.
 
-Üçüncü durum için Windows'ta **kayıtlı kimlik bilgisi** gerekir. Parolayı siz, bir kez girersiniz:
-
-```powershell
-vdsctl wake --save-credentials --user VDS\Administrator
-```
-
-Windows parolayı kendisi sorar (`cmdkey /pass`); bu programlar parolayı görmez, MCP araçlarında parola parametresi yoktur. Alternatif: mstsc'de VDS'e bağlanırken "Kimlik bilgilerimi anımsa"yı işaretleyin. Bağımsız oturum kullanıyorsanız (bölüm 7) kaydedilecek kimlik Claude'un hesabıdır.
+Uyandırmanın oturum açabilmesi için Windows'ta **kayıtlı kimlik bilgisi** gerekir. Uygulamada VDS'in yanındaki **RDP girişi** düğmesi Windows'un kendi Uzak Masaüstü penceresini açar; giriş yaparken **"Kimlik bilgilerimi anımsa"**yı işaretleyin. Parolayı Windows saklar; VdsBridge parolayı görmez, MCP araçlarında parola parametresi yoktur. Bağımsız oturum kullanıyorsanız (bölüm 7) kaydedilecek kimlik Claude'un hesabıdır.
 
 **Dikkat edilecekler**
 
@@ -138,7 +132,7 @@ Windows parolayı kendisi sorar (`cmdkey /pass`); bu programlar parolayı görme
 |---|---|---|
 | Claude nerede çalışır | Sizin Windows oturumunuzda | Ayrı bir Windows hesabının oturumunda (VDS konsolunda) |
 | Fare imleci ve klavye | **Ortak**: siz bağlıyken Claude tıklarsa imleciniz oynar, siz yazarsanız onun penceresine girer | **Ayrı**: ikiniz aynı anda çalışabilirsiniz |
-| Uzak Masaüstü'ne girince | Aynı masaüstüne bağlanırsınız; Claude'un açtığı pencereleri görürsünüz | Kendi ayrı masaüstünüze girersiniz, Claude'unkine dokunmazsınız (onu `vdsctl view` ile izlersiniz) |
+| Uzak Masaüstü'ne girince | Aynı masaüstüne bağlanırsınız; Claude'un açtığı pencereleri görürsünüz | Kendi ayrı masaüstünüze girersiniz, Claude'unkine dokunmazsınız (onu VdsBridge uygulamasından izlersiniz) |
 | Dosyalar / profil | Sizinkiyle aynı | Claude'un kendi profili (yönetici ise her yere erişebilir) |
 | Kurulum | Hiçbir şey | Bir kez: hesap + bir kez RDP girişi |
 
@@ -160,9 +154,9 @@ Hesap oluşturulunca ekranda **bir kez** parola gösterilir (hiçbir yere kayded
 
 1. Kendi PC'nizde Uzak Masaüstü Bağlantısı'nı (mstsc) açın; VDS'e **VdsClaude** ve gösterilen parolayla bağlanın.
 2. Masaüstü görününce pencereyi **X ile kapatın** (oturumu kapatmayın, bağlantıyı kesin).
-3. 8–10 saniye sonra ajan bu oturumu VDS konsoluna taşır; Claude orada çalışır. `vdsagent agentuser` ve `vdsctl status` doğrular.
+3. 8–10 saniye sonra ajan bu oturumu VDS konsoluna taşır; Claude orada çalışır. `vdsagent agentuser` (VDS'te) ve uygulamadaki **Sına** doğrular.
 
-Sonrasında kendi hesabınızla istediğiniz zaman girip çıkabilirsiniz. VDS yeniden başlarsa Claude'un oturumu kapanır; `vdsctl wake` (Claude'un hesabının kimliği Windows'ta kayıtlıysa, bölüm 5) onu yeniden açar, yoksa yukarıdaki iki adımı yineleyin.
+Sonrasında kendi hesabınızla istediğiniz zaman girip çıkabilirsiniz. VDS yeniden başlarsa Claude'un oturumu kapanır; `vds_wake` (Claude'un hesabının kimliği Windows'ta kayıtlıysa, bölüm 5) onu yeniden açar, yoksa yukarıdaki iki adımı yineleyin.
 
 Bilmeniz gerekenler:
 
@@ -172,7 +166,7 @@ Bilmeniz gerekenler:
 * Parolayı unutursanız: `net user VdsClaude *` (yeni parola sorar).
 * Geri almak: `vdsagent agentuser off`; hesabı silmek için `net user VdsClaude /delete`.
 
-## 8. Günlük kullanım komutları
+## 8. VDS'te günlük komutlar ve yapılandırma
 
 | VDS'te (yönetici) | |
 |---|---|
@@ -187,96 +181,68 @@ Bilmeniz gerekenler:
 | `vdsagent pause [--reason "metin"]` · `vdsagent resume` | Claude'un erişimini durdur / yeniden aç (Durdur düğmesinin VDS'teki karşılığı) |
 | `vdsagent agentuser …` | bağımsız Claude oturumu |
 
-| PC'de | |
-|---|---|
-| `vdsctl` | sihirbaz/menü |
-| `vdsctl ping` · `status` · `list` | bağlantı, durum (durdurulduysa belirtir), eşleşmeler |
-| `vdsctl view` · `view --record` · `view --replay <klasör>` | canlı izleme penceresi, kayıtlı izleme, kayıttan oynatma |
-| `vdsctl view --gui` | konsolsuz, uygulama gibi açılır (kısayolların kullandığı biçim) |
-| `vdsctl gate` · `gate on` · `gate off` | uygulama kilidini gösterir / açar / kaldırır (bölüm 9) |
-| `vdsctl exec "Get-Process"` · `exec --bg "<uzun iş>"` | komut / arka plan işi |
-| `vdsctl put <yerel> <uzak>` · `get <uzak> <yerel>` · `ls <yol>` | dosya işlemleri |
-| `vdsctl shot -o ekran.png` | ekran görüntüsü |
-| `vdsctl wake` | masaüstünü uyandır |
+PC'de komut yoktur; her şey uygulamadadır.
 
 Yapılandırma anahtarları (`vdsagent config set …`): `listen`, `allowed_ips`, `features.exec|files|desktop|clipboard` (`false` ile o özelliği tamamen kapatır), `file_roots` (dosya araçlarını klasörlerle sınırlar), `max_exec_output`, `default_run_as` (`user`|`system`), `auto_attach_console`, `agent_user` (bağımsız oturum hesabı; `vdsagent agentuser` ile yönetin), `helper_elevated`, `pair_ttl_minutes`, `public_host`. `listen` ve `public_host` için servisi yeniden başlatın; diğerleri birkaç saniye içinde uygulanır.
 
-## 9. Canlı izleme uygulaması, Durdur düğmesi ve uygulama kilidi
+## 9. Uygulama: canlı izleme, Durdur ve uygulama kilidi
 
-**VdsBridge Canlı İzleyici**, Windows'ta sıradan bir uygulama gibi çalışır: Başlat menüsünde veya masaüstünde simgesine çift tıklarsınız (arama kutusuna "VdsBridge" yazmanız yeter; kurulmadıysa önce `vdsctl install`). Konsol penceresi açılmaz; bir hata olursa kutu içinde gösterilir. İkinci kez açmaya çalışırsanız "zaten açık" der. Pencereyi **kapatınca program da biter**.
+**VdsBridge**, Windows'ta sıradan bir uygulama gibi çalışır: Başlat menüsünden veya masaüstünden açarsınız. Kurulu ve eşleşmişse doğrudan **canlı izlemeyle** açılır; **Ayarlar** düğmesi eşleşme, Claude bağlantısı, kilit, kayıtlar ve kaldırma sayfasına götürür. İkinci kez açmaya çalışırsanız "zaten açık" der. Pencereyi **kapatınca program da biter**.
 
 ### Uygulama kilidi: uygulama kapalıyken Claude bağlanamaz
 
 Varsayılan ayar budur ve bilerek böyle seçilmiştir:
 
-| Durum | Claude (MCP) ve `vdsctl` komutları |
+| Durum | Claude (MCP) |
 |---|---|
-| İzleyici uygulaması **açık** | VDS'e normal bağlanır; her şeyi pencerede izlersiniz |
-| İzleyici uygulaması **kapalı** | VDS'e **hiç bağlanmaz**: bağlantı bile açılmaz. Claude "VDS APP CLOSED" görür ve size uygulamayı açmanızı söyler, tekrar denemez |
+| VdsBridge penceresi **açık** | VDS'e normal bağlanır; her şeyi pencerede izlersiniz |
+| VdsBridge penceresi **kapalı** | VDS'e **hiç bağlanmaz**: bağlantı bile açılmaz. Claude "VDS APP CLOSED" görür ve size uygulamayı açmanızı söyler, tekrar denemez |
 
 Yani izlemediğiniz sırada Claude VDS'te bir şey yapamaz; pencereyi kapatmak anahtarı kapatmaktır. Uygulamanın kendisi (Durdur düğmesi dahil) her zaman bağlanabilir.
 
-```powershell
-vdsctl gate           # kilit açık mı, izleyici şu an açık mı
-vdsctl gate on        # kilidi (yeniden) aç
-vdsctl gate off       # kilidi kaldır: izleyici kapalıyken de bağlanılır
-```
-
-* `gate off` yalnızca **kendi konsolunuzda**, soruyu elle yanıtlayarak çalışır; arka planda komut çalıştıran bir ajan bunu yapamaz. Ayar `%APPDATA%\VdsBridge\settings.json` dosyasındadır.
+* Kilidi kaldırmak için: **Ayarlar > Uygulama kilidi > Kilidi kapat…**. Sayfadaki sorudan sonra ayrıca bir **Windows onay kutusu** çıkar. Aynı yerden yeniden açılır. Ayar `%APPDATA%\VdsBridge\settings.json` dosyasındadır.
 * Başsız makinelerde ve testlerde ortam değişkeni `VDS_GATE=0` kilidi o süreç için kapatır.
-* Pencereyi kapatınca süreç biter. Yetim süreç kalmasın diye ek önlem: izleme sayfası kapandıktan 20 sn sonra (ya da hiç açılmadıysa 2 dk sonra) program kendiliğinden çıkar.
+* Yetim süreç kalmasın diye ek önlem: sayfa kapandıktan 20 sn sonra (ya da hiç açılmadıysa 2 dk sonra) program kendiliğinden çıkar.
 * **Dürüst sınır**: bu, Durdur düğmesi gibi bir **emniyet kilididir**, güvenlik duvarı değildir. Aynı Windows kullanıcısı olarak çalışan kötü niyetli bir program kilidi taklit edebilir ya da ayar dosyasını değiştirebilir. Amaç, ajan (Claude veya başkası) siz izlemezken çalışmasın ve kapatma düğmesi basit olsun. Gerçek yetki kesmek için VDS'te `vdsagent revoke <ad>` ya da `vdsagent pause` kullanın.
-* Eşleştirme (`vdsctl pair`) kilide takılmaz; ilk kurulumda uygulamayı açmadan eşleşebilirsiniz.
+* Eşleştirme kilide takılmaz.
 
-### Pencere ve komut satırı
-
-`vdsctl view` aynı pencereyi komut satırından açar (Edge veya Chrome'un `--app` kipi, ayrı bir profil klasörüyle):
-
-```powershell
-vdsctl view                       # varsayılan VDS; -s <ad> ile başka profil
-vdsctl view --record              # açılır açılmaz oturumu da kaydet
-vdsctl view --fps 5 --quality high
-vdsctl view --replay "$env:APPDATA\VdsBridge\recordings\<kayıt klasörü>"
-```
-
-Pencerede şunlar görünür:
+### Canlı izleme ekranında
 
 * **VDS ekranı** ve üzerinde **Claude'un fare imleci**: tıklamada halka, sürüklemede iz, kaydırmada ok; yazılan tuşlar ve "Claude şunu yapıyor" kutusu. İmleç, Claude'un gönderdiği eylemlere göre çizilir; VDS'in gerçek imleci değildir.
-* **İşlem günlüğü** (sağ panel): ekran görüntüsü, tıklama, yazma, komut, dosya aktarımı, pencere işlemleri; kim istedi (MCP/CLI), ne kadar sürdü, hata var mı. "ekran görüntüleri" kutusu sık görüntü satırlarını gizler.
+* **İşlem günlüğü** (sağ panel): ekran görüntüsü, tıklama, yazma, komut, dosya aktarımı, pencere işlemleri; kim istedi, ne kadar sürdü, hata var mı. "ekran görüntüleri" kutusu sık görüntü satırlarını gizler.
 * **Durum çipleri**: bağlantı, masaüstü oturumu, Claude'un erişimi (açık/durduruldu).
 * **Durdur** (kırmızı): Claude'un VDS'teki tüm işlemlerini hemen durdurur. Çalışan çağrılar iptal edilir, yeniler reddedilir; Claude bunu "kullanıcı durdurdu, tekrar deneme" olarak görür ve size sorar. **Devam et** düğmesi yeniden açar. VDS'in kendisinden de yapılabilir: `vdsagent pause [--reason "metin"]` / `vdsagent resume`.
-* **Kayıt**: oturumu `…\VdsBridge\recordings\<profil>-<tarih>\` klasörüne yazar (`session.json`, `events.jsonl`, `frames\*.jpg`; en çok saniyede bir kare, 2 GiB sınırı). Yazılan metinler kayda **girmez** (yalnızca "[12 karakter]"); ekran görüntüleri girer, bu yüzden varsayılan olarak kapalıdır. Kaydı silmek klasörü silmektir.
+* **Kayıt**: oturumu `…\VdsBridge\recordings\<profil>-<tarih>\` klasörüne yazar (`session.json`, `events.jsonl`, `frames\*.jpg`; en çok saniyede bir kare, 2 GiB sınırı). Yazılan metinler kayda **girmez** (yalnızca "[12 karakter]"); ekran görüntüleri girer, bu yüzden varsayılan olarak kapalıdır. Kayıtlar **Ayarlar > Kayıtlar > Oynat** ile izlenir; kaydı silmek klasörü silmektir.
 * **Kalite** ve **Kare/sn** ayarları: ağ kullanımını belirler. Etkinlik yokken görüntü seyrek (1,5 sn) çekilir; pencere kapalıyken ve kayıt yokken VDS'ten hiç ekran görüntüsü istenmez.
 
-Pencere **yalnızca izler**: fare veya klavye göndermez, VDS'e dosya veya komut yollamaz. Tek yazma işlemi Durdur/Devam et'tir.
-
-`--no-open` pencere açmaz; yerel adresi (`http://127.0.0.1:<port>/?t=<anahtar>`) yazar, tarayıcıda siz açarsınız. Adres yalnızca bu PC'de ve komut çalıştığı sürece geçerlidir. Edge/Chrome bulunamazsa komut adresi yazıp bekler.
+İzleme ekranı **yalnızca izler**: fare veya klavye göndermez, VDS'e dosya veya komut yollamaz. Tek yazma işlemi Durdur/Devam et'tir.
 
 VDS'e bağlanılamıyorsa pencere hata nedenini ve "yeniden deneniyor…" bilgisini gösterir, bağlantı gelince kendiliğinden devam eder.
 
 ## 10. Güncelleme ve kaldırma
 
-* **Güncelleme**: bölüm 1'deki komutu yeniden çalıştırın (en yeni sürümü indirir; sihirbazda "Bu exe ile güncelle"). Var olan servis güncellenir; sertifikalar, eşleşmeler ve yapılandırma korunur. `vdsctl view` ve Durdur düğmesi ajanın da güncel olmasını ister; eski ajana bağlanınca pencere bunu yazar. İkisini birlikte güncellemek en sorunsuzudur. PC tarafını güncellemek için yeni `vdsctl.exe` ile `vdsctl install` çalıştırmanız yeter (kısayollar ve PATH yenilenir; eşleşmeler korunur). Uygulama açıkken exe değiştirilemez: önce pencereyi kapatın.
+* **Güncelleme (PC)**: önce VdsBridge penceresini kapatın, sonra bölüm 1'deki PC komutunu yeniden çalıştırıp **Güncelle**'ye basın. Eşleşmeler korunur. 0.2 sürümünün PATH girdisi ve eski kısayolları temizlenir. Claude açıksa yeni sürümü kullanması için yeniden başlatın.
+* **Güncelleme (VDS)**: bölüm 1'deki VDS komutunu yeniden çalıştırın; sihirbazda "Bu exe ile güncelle". Sertifikalar, eşleşmeler ve yapılandırma korunur. Canlı izleme ve Durdur düğmesi ajanın da güncel olmasını ister; eski ajana bağlanınca pencere bunu yazar. İkisini birlikte güncellemek en sorunsuzudur.
 * **Kaldırma (VDS)**: sihirbazda "Kaldır" veya `vdsagent uninstall` (servis ve güvenlik duvarı kuralı gider, durum klasörü kalır) / `vdsagent uninstall --purge --yes` (sertifikalar ve günlükler dahil her şey). Bağımsız oturum hesabı silinmez: `net user VdsClaude /delete`.
-* **Kaldırma (PC)**: Ayarlar > Uygulamalar > VdsBridge, `vdsctl uninstall` veya `vdsctl uninstall --purge --yes` (eşleşmeleri ve özel anahtarları da siler). Claude'a eklediyseniz ayrıca `claude mcp remove vdsbridge`.
+* **Kaldırma (PC)**: Windows **Ayarlar > Uygulamalar > VdsBridge** ya da uygulamada **Ayarlar > Kaldır**. İsterseniz eşleşmeler ve özel anahtarlar da silinir. Claude'a eklediyseniz ayrıca `claude mcp remove vdsbridge`.
 
 ## 11. Sorun giderme
 
 | Belirti | Çözüm |
 |---|---|
-| `vdsctl status` zaman aşımı / bağlanamıyor | VDS'te `vdsagent doctor`. Servis çalışıyor mu? Windows güvenlik duvarı kuralı var mı? **Sağlayıcı panelindeki güvenlik duvarında** TCP 47443 açık mı? `allowed_ips` kullanıyorsanız PC'nizin IP'si listede mi? |
-| `eşleştirme dizesindeki … uyuşmuyor` / `jeton geçersiz` | Dize eksik kopyalanmış, süresi dolmuş (10 dk) veya kullanılmış: `vdsagent pair` ile yenisini alın |
+| **Sına** zaman aşımı / bağlanamıyor | VDS'te `vdsagent doctor`. Servis çalışıyor mu? Windows güvenlik duvarı kuralı var mı? **Sağlayıcı panelindeki güvenlik duvarında** TCP 47443 açık mı? `allowed_ips` kullanıyorsanız PC'nizin IP'si listede mi? |
+| `eşleştirme dizesindeki … uyuşmuyor` / `jeton geçersiz` | Dize eksik kopyalanmış, süresi dolmuş (10 dk) veya kullanılmış: VDS'te `vdsagent pair` ile yenisini alın |
 | Çok sayıda hatalı eşleşme denemesi | Aynı IP'den 10 dakikada 5 hata sonrası eşleşme geçici engellenir; bekleyin |
-| Ekran görüntüsü siyah / "oturum yok" | `vdsctl wake`. Kayıtlı kimlik bilgisi yoksa 5. bölümdeki komutla kaydedin. Bağımsız oturumdaysanız `vdsagent agentuser`: Claude'un hesabıyla bir kez girip pencereyi kapatmış olmalısınız |
-| Uzak Masaüstü "uzak bilgisayarda başka bir bağlantı var" diyor veya bağlanır bağlanmaz düşüyor | Ajan 0.1.0'da kısa bir yarış vardı (oturumu tam siz bağlanırken konsola geri alıp bağlantınızı düşürüyordu); 0.2.0 oturumu 8 sn kesintisiz kopuk kalmadan almaz. Güncel `vdsagent.exe`'yi kurun (bölüm 10). Kesin çözüm: bağımsız oturum (bölüm 7) |
+| Ekran görüntüsü siyah / "oturum yok" | Claude'a "masaüstünü uyandır" deyin (`vds_wake`). Kayıtlı kimlik bilgisi yoksa **RDP girişi** ile kaydedin (bölüm 5). Bağımsız oturumdaysanız VDS'te `vdsagent agentuser`: Claude'un hesabıyla bir kez girip pencereyi kapatmış olmalısınız |
+| Uzak Masaüstü "uzak bilgisayarda başka bir bağlantı var" diyor veya bağlanır bağlanmaz düşüyor | Ajan 0.1.0'da kısa bir yarış vardı (oturumu tam siz bağlanırken konsola geri alıp bağlantınızı düşürüyordu); 0.2.0 ve sonrası oturumu 8 sn kesintisiz kopuk kalmadan almaz. Güncel `vdsagent.exe`'yi kurun (bölüm 10). Kesin çözüm: bağımsız oturum (bölüm 7) |
 | Komutlar `ran_as: system` çıkıyor | Masaüstü yardımcısı hazır değil, ajan SYSTEM'e düştü. `vdsagent doctor` yardımcı durumunu gösterir; önce masaüstünü uyandırın |
 | Kilit ekranı / UAC penceresi | Güvenli masaüstü uzaktan kontrol edilemez; makinede elle açın |
-| Claude "PAUSED BY THE USER" / "durduruldu" diyor | Durdur'a basılmış (veya `vdsagent pause`). Pencerede **Devam et** ya da VDS'te `vdsagent resume`. `vdsctl` kasıtlı olarak devam etme komutu içermez |
-| Claude "VDS APP CLOSED" diyor, `vdsctl ping` "izleme uygulaması kapalı" diyor | Uygulama kilidi (bölüm 9): "VdsBridge Canlı İzleyici"yi açın (Başlat menüsü / masaüstü / `vdsctl view`). Kapalıyken de bağlanılmasını isterseniz kendi konsolunuzda `vdsctl gate off` |
-| `vdsctl view` penceresi açılmıyor | Edge veya Chrome gerekir. `vdsctl view --no-open` ile adresi alıp tarayıcıya yapıştırın |
-| İzleme penceresinde "oturum yok" / siyah ekran | Normal `vdsctl wake` kuralları geçerli; pencere uyandırmaz, yalnızca durumu gösterir |
-| Windows Defender veya SmartScreen dosyayı işaretledi | Exe'ler henüz **kod imzalı değil** ve servis kurup güvenlik duvarını değiştiren imzasız Go ikilileri sezgisel taramalara takılabilir. `irm`/`curl` ile inen dosya SmartScreen işareti taşımaz; tarayıcıdan inen taşır ("Yine de çalıştır"). Dosyanın SHA-256'sını `SHA256SUMS.txt` ile karşılaştırın; gerekirse `Add-MpPreference -ExclusionPath "C:\Program Files\VdsBridge"` |
-| Port başka bir programda | `vdsagent config set listen 0.0.0.0:50443`, `vdsagent restart`, güvenlik duvarı için `vdsagent harden`, yeni dize için `vdsagent pair`; PC'de `vdsctl pair <dize> --name <aynı-ad>` profili yeni portla yeniler, eski istemci kaydını da `vdsagent clients` / `vdsagent revoke <ad>` ile silin |
+| Claude "PAUSED BY THE USER" diyor | Durdur'a basılmış (veya `vdsagent pause`). Pencerede **Devam et** ya da VDS'te `vdsagent resume` |
+| Claude "VDS APP CLOSED" diyor | Uygulama kilidi (bölüm 9): Başlat menüsünden ya da masaüstünden **VdsBridge**'i açın |
+| Uygulama penceresi açılmıyor | Microsoft Edge veya Google Chrome gerekir |
+| İzleme penceresinde "oturum yok" / siyah ekran | Uyandırma kuralları geçerli (bölüm 5); pencere uyandırmaz, yalnızca durumu gösterir |
+| Windows Defender veya SmartScreen dosyayı işaretledi | Exe'ler henüz **kod imzalı değil** ve servis kurup güvenlik duvarını değiştiren imzasız Go ikilileri sezgisel taramalara takılabilir. `irm`/`curl` ile inen dosya SmartScreen işareti taşımaz; tarayıcıdan inen taşır ("Yine de çalıştır"). Dosyanın SHA-256'sını `SHA256SUMS.txt` ile karşılaştırın; gerekirse VDS'te `Add-MpPreference -ExclusionPath "C:\Program Files\VdsBridge"` |
+| Port başka bir programda | VDS'te `vdsagent config set listen 0.0.0.0:50443`, `vdsagent restart`, güvenlik duvarı için `vdsagent harden`, yeni dize için `vdsagent pair`; uygulamada yeni dizeyi **aynı adla** eşleştirin, eski istemci kaydını da VDS'te `vdsagent clients` / `vdsagent revoke <ad>` ile silin |
 | Saat farkı | TLS sertifika geçerliliği saate bağlıdır; VDS ve PC saatleri doğru olmalı |
 
 ## 12. Kaynaktan derleme
@@ -285,7 +251,10 @@ Derleme için ek bir şey kurmanız gerekmez; proje kendi taşınabilir Go'sunu 
 
 ```powershell
 .\scripts\build.ps1 -Test          # go vet + go test, sonra dist\vdsagent.exe, dist\vdsctl.exe, dist\SHA256SUMS.txt
-.\scripts\build.ps1 -Version 0.2.1 # sürüm dizesini exe'lere yazar
+.\scripts\build.ps1 -Version 0.3.0 # sürüm dizesini exe'lere yazar
+.\scripts\build.ps1 -Out dist\deneme   # başka klasöre derler (dist\vdsctl.exe çalışırken)
 ```
+
+Derleme ayrıca `dist\dev\vdsctl-dev.exe` üretir: yalnızca testler ve sorun giderme için konsol aracıdır, yayınlanmaz.
 
 Uçtan uca duman testi (yönetici gerekmez, servis kurmaz): `.\tests\smoke.ps1`; tek komut betiklerinin testi (yerel bir sunucuyla, hiçbir şey kurmaz): `.\tests\oneliner.ps1`.

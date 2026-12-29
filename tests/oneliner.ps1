@@ -28,6 +28,9 @@ try {
         $src = $src.Replace('https://github.com/$repo/releases/latest/download', "http://127.0.0.1:$port/releases/latest/download")
         $src = $src.Replace("Start-Process -FilePath `$exe -ArgumentList 'setup' -Verb RunAs -Wait", '& $exe version')
         $src = $src.Replace('& $exe setup', '& $exe version')
+        # the PC program is a windowed one: piping its output makes PowerShell wait for it
+        $src = $src.Replace("`$p = Start-Process -FilePath `$exe -ArgumentList 'setup' -PassThru", '& $exe version | ForEach-Object { Write-Host $_ }')
+        $src = $src.Replace('$p.WaitForExit()', '')
         $p = Join-Path $root $name
         Set-Content -Path $p -Value $src -Encoding Ascii
         return $p

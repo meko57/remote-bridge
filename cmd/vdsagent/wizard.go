@@ -162,7 +162,7 @@ func wizardInstall(p *consolex.Prompter, home, exe string) error {
 	} else {
 		fmt.Println("Tamam: Claude sizin oturumunuzu kullanır. Sonra istenirse: vdsagent agentuser create")
 	}
-	fmt.Println("\nSıradaki adım: yukarıdaki  vdsctl pair vdsb1....  satırını kendi bilgisayarınızda çalıştırın.")
+	fmt.Println("\nSıradaki adım: kendi bilgisayarınızda VdsBridge uygulamasını açıp yukarıdaki vdsb1.... dizesini yapıştırın.")
 	return nil
 }
 
