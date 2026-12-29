@@ -47,12 +47,14 @@ func writeFrame(w io.Writer, h header, data []byte) error {
 	if len(hb) > maxHeader || len(data) > maxData {
 		return fmt.Errorf("ipc: çerçeve çok büyük (%d+%d bayt)", len(hb), len(data))
 	}
-	buf := make([]byte, 8, 8+len(hb)+len(data))
+	buf := make([]byte, 8, 8+len(hb))
 	binary.BigEndian.PutUint32(buf[0:], uint32(len(hb)))
 	binary.BigEndian.PutUint32(buf[4:], uint32(len(data)))
 	buf = append(buf, hb...)
-	buf = append(buf, data...)
-	_, err = w.Write(buf) // single write keeps frames contiguous on the pipe
+	// two writes instead of copying a whole screenshot; the caller's lock keeps the frame contiguous
+	if _, err = w.Write(buf); err == nil && len(data) > 0 {
+		_, err = w.Write(data)
+	}
 	return err
 }
 

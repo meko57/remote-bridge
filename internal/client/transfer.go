@@ -138,12 +138,13 @@ func (c *Client) Upload(ctx context.Context, local, remote string, o TransferOpt
 		for k, v := range hdr {
 			r.Header.Set(k, v)
 		}
-		resp, err := c.hc.Do(r)
+		resp, err := c.send(r)
 		if err != nil {
-			err = &APIError{Code: "transport", Msg: err.Error()}
-			var ae *APIError
-			if errors.As(err, &ae) && ctx.Err() != nil {
+			if ctx.Err() != nil {
 				return res, ctx.Err()
+			}
+			if IsCode(err, CodeAppClosed) {
+				return res, err // the app is closed: trying again is pointless, and not wanted
 			}
 			failures++
 			if failures > maxRetries {

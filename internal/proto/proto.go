@@ -12,7 +12,7 @@ import (
 )
 
 // Version is stamped by the release build (-ldflags "-X vdsbridge/internal/proto.Version=…").
-var Version = "0.3.0"
+var Version = "0.3.1"
 
 const (
 	DefaultPort = 47443
@@ -190,7 +190,10 @@ type ScreenshotArgs struct {
 	Format  string `json:"format"` // png | jpeg
 	Quality int    `json:"quality"`
 	Region  []int  `json:"region,omitempty"` // x,y,w,h in real pixels
-	Cursor  bool   `json:"cursor"`
+	// IfHash is the ScreenMeta.Hash of the picture the caller has: if the screen still looks the same,
+	// the answer carries no image, only metadata with Unchanged set. Older agents ignore it.
+	IfHash string `json:"if_hash,omitempty"`
+	Cursor bool   `json:"cursor"`
 }
 
 type ScreenMeta struct {
@@ -207,6 +210,8 @@ type ScreenMeta struct {
 	Desktop    string  `json:"desktop,omitempty"`
 	Blank      bool    `json:"blank,omitempty"`
 	Warning    string  `json:"warning,omitempty"`
+	Hash       string  `json:"hash,omitempty"`      // identifies the picture (see ScreenshotArgs.IfHash)
+	Unchanged  bool    `json:"unchanged,omitempty"` // same picture as IfHash: no image was sent
 }
 
 type InputAction struct {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"vdsbridge/internal/client"
+	"vdsbridge/internal/memx"
 	"vdsbridge/internal/viewer"
 	"vdsbridge/internal/winx"
 )
@@ -90,6 +91,7 @@ func runApp(setup bool) error {
 		return err
 	}
 	a.view = v
+	memx.Touch() // give back what starting up needed
 	ln, err := v.Listen(0)
 	if err != nil {
 		return err

@@ -8,7 +8,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -16,8 +15,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"image/jpeg"
-	"image/png"
 	"io"
 	"log"
 	"net"
@@ -29,6 +26,7 @@ import (
 
 	"vdsbridge/internal/agent"
 	"vdsbridge/internal/agent/ops"
+	"vdsbridge/internal/agent/shot"
 	"vdsbridge/internal/client"
 	"vdsbridge/internal/proto"
 )
@@ -160,20 +158,12 @@ func (b *backend) Call(ctx context.Context, op string, args any, data []byte) (j
 			width = a.MaxEdge
 		}
 		img, meta := b.d.render(width)
-		var buf bytes.Buffer
-		if a.Format == "jpeg" {
-			q := a.Quality
-			if q <= 0 {
-				q = 75
-			}
-			_ = jpeg.Encode(&buf, img, &jpeg.Options{Quality: q})
-			meta.Mime = "image/jpeg"
-		} else {
-			_ = png.Encode(&buf, img)
-			meta.Mime = "image/png"
+		data, err := shot.Encode(a, &meta, img)
+		if err != nil {
+			return nil, nil, err
 		}
 		raw, _ := json.Marshal(meta)
-		return raw, buf.Bytes(), nil
+		return raw, data, nil
 	case "input":
 		var r proto.InputRequest
 		decode(args, &r)
@@ -216,7 +206,7 @@ func pause(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-func claude(ctx context.Context, c *client.Client, dir string, d *desk, gap time.Duration) {
+func claude(ctx context.Context, c *client.Client, dir string, d *desk, gap, rest time.Duration) {
 	step := func(name string, fn func() error) bool {
 		err := fn()
 		if err != nil {
@@ -270,8 +260,8 @@ func claude(ctx context.Context, c *client.Client, dir string, d *desk, gap time
 				return
 			}
 		}
-		fmt.Println("[claude] tur bitti; 25 sn dinleniyor")
-		if !pause(ctx, 25*time.Second) {
+		fmt.Println("[claude] tur bitti; dinleniyor:", rest)
+		if !pause(ctx, rest) {
 			return
 		}
 	}
@@ -279,7 +269,9 @@ func claude(ctx context.Context, c *client.Client, dir string, d *desk, gap time
 
 func main() {
 	noScript := flag.Bool("no-script", false, "'Claude' oynamasın; yalnızca ajan çalışsın")
+	long := flag.Bool("long", false, "'Claude' yalnızca uzun süren tek bir komut çalıştırsın")
 	gap := flag.Duration("gap", 1600*time.Millisecond, "betikteki adımlar arası bekleme")
+	rest := flag.Duration("rest", 25*time.Second, "betiğin her turundan sonraki mola")
 	dirFlag := flag.String("dir", "", "çalışma klasörü (varsayılan: geçici)")
 	flag.Parse()
 
@@ -336,7 +328,11 @@ func main() {
 			log.Fatal(err)
 		}
 		c.Source = "mcp"
-		go claude(ctx, c, work, dk, *gap)
+		if *long {
+			go c.Exec(ctx, proto.ExecRequest{Command: "Start-Sleep 600", TimeoutSec: 900})
+		} else {
+			go claude(ctx, c, work, dk, *gap, *rest)
+		}
 	}
 	<-ctx.Done()
 	srv.Close()

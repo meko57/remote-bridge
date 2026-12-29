@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"vdsbridge/internal/mcp"
+	"vdsbridge/internal/memx"
 	"vdsbridge/internal/proto"
 )
 
@@ -35,6 +36,7 @@ func cmdMCP(args []string) error {
 		opt.LocalRoots = []string(roots)
 	}
 	srv := mcp.New(opt)
+	memx.Touch() // give back what starting up needed
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	return srv.Serve(ctx, os.Stdin, os.Stdout)

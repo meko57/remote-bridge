@@ -548,6 +548,7 @@ func (s *Server) handleScreenshot(w http.ResponseWriter, r *http.Request) {
 	args := proto.ScreenshotArgs{
 		Monitor: atoiDef(q.Get("monitor"), 0), MaxEdge: atoiDef(q.Get("max_edge"), 1568),
 		Format: q.Get("format"), Quality: atoiDef(q.Get("quality"), 85), Cursor: q.Get("cursor") != "0",
+		IfHash: q.Get("if_hash"),
 	}
 	if args.Format == "" {
 		args.Format = "png"
@@ -581,6 +582,7 @@ func (s *Server) handleScreenshot(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", meta.Mime)
 	w.Header().Set("X-Vds-Meta", base64.StdEncoding.EncodeToString(raw))
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Write(data)
 }
 

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -24,6 +25,7 @@ import (
 
 	"vdsbridge/internal/agent"
 	"vdsbridge/internal/agent/ops"
+	"vdsbridge/internal/agent/shot"
 	"vdsbridge/internal/client"
 	"vdsbridge/internal/proto"
 )
@@ -37,6 +39,16 @@ type fakeBackend struct {
 	curX  int
 	curY  int
 	ready bool
+
+	modern bool // answers IfHash like a current agent; otherwise it behaves like an older one
+	asked  int  // screenshot calls
+	sent   int  // of these, answered with an image
+}
+
+func (f *fakeBackend) counts() (asked, sent int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.asked, f.sent
 }
 
 func (f *fakeBackend) Ensure(context.Context, time.Duration) error { return nil }
@@ -54,7 +66,8 @@ func (f *fakeBackend) Call(ctx context.Context, op string, args any, data []byte
 	switch op {
 	case "screenshot":
 		f.mu.Lock()
-		px, cx, cy := f.px, f.curX, f.curY
+		px, cx, cy, modern := f.px, f.curX, f.curY, f.modern
+		f.asked++
 		f.mu.Unlock()
 		im := image.NewRGBA(image.Rect(0, 0, 64, 36))
 		for y := 0; y < 36; y++ {
@@ -62,9 +75,19 @@ func (f *fakeBackend) Call(ctx context.Context, op string, args any, data []byte
 				im.Set(x, y, color.RGBA{px, uint8(x * 4), uint8(y * 7), 255})
 			}
 		}
+		m := proto.ScreenMeta{Width: 64, Height: 36, OrigWidth: 640, OrigHeight: 360, Scale: 0.1, CursorX: cx, CursorY: cy, Mime: "image/jpeg"}
+		if modern {
+			data, err := shot.Encode(args.(proto.ScreenshotArgs), &m, im)
+			if !m.Unchanged {
+				f.mu.Lock()
+				f.sent++
+				f.mu.Unlock()
+			}
+			raw, _ := json.Marshal(m)
+			return raw, data, err
+		}
 		var b bytes.Buffer
 		_ = jpeg.Encode(&b, im, nil)
-		m := proto.ScreenMeta{Width: 64, Height: 36, OrigWidth: 640, OrigHeight: 360, Scale: 0.1, CursorX: cx, CursorY: cy, Mime: "image/jpeg"}
 		raw, _ := json.Marshal(m)
 		return raw, b.Bytes(), nil
 	case "input":
@@ -624,4 +647,115 @@ func TestIdleExitWhenWindowNeverConnects(t *testing.T) {
 	case <-time.After(6 * time.Second):
 		t.Fatal("OnIdle did not fire although no window ever connected")
 	}
+}
+
+// A screen that does not change is still checked, but its image travels only once. The cursor is
+// reported all the same, and a real change arrives as a new frame.
+func TestStillScreenIsSentOnce(t *testing.T) {
+	e := newEnv(t)
+	e.be.modern = true
+	p := startViewer(t, Options{Client: e.client(t, "viewer"), Name: "t", FPS: 10})
+	p.login()
+	ev := p.events()
+	expect(t, ev, "frame", func(d json.RawMessage) bool { return strings.Contains(string(d), `"changed":true`) })
+	waitFor(t, "birkaç kare denetimi", func() bool { a, _ := e.be.counts(); return a >= 5 })
+	if a, s := e.be.counts(); s != 1 {
+		t.Fatalf("%d denetimde %d görüntü gönderildi, 1 bekleniyordu", a, s)
+	}
+	e.be.mu.Lock()
+	e.be.curX, e.be.curY = 33, 44
+	e.be.mu.Unlock()
+	d := expect(t, ev, "frame", func(d json.RawMessage) bool { return strings.Contains(string(d), `"cursor_x":33`) })
+	if strings.Contains(string(d), `"changed":true`) || strings.Contains(string(d), "hash") {
+		t.Fatalf("yalnızca imleç oynadı: %s", d)
+	}
+	resp, err := p.hc.Get(p.base + "/api/frame?n=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if im, err := jpeg.Decode(resp.Body); err != nil || im.Bounds().Dx() != 64 {
+		t.Fatalf("değişmeyen ekranın görüntüsü kayboldu: %v", err)
+	}
+	e.be.mu.Lock()
+	e.be.px += 40
+	e.be.mu.Unlock()
+	expect(t, ev, "frame", func(d json.RawMessage) bool { return strings.Contains(string(d), `"changed":true`) })
+}
+
+// While the window is minimised the VDS is not asked for its screen; showing it again refreshes at
+// once. A recording needs the screen even then.
+func TestHiddenWindowStopsScreenRequests(t *testing.T) {
+	e := newEnv(t)
+	e.be.modern = true
+	p := startViewer(t, Options{Client: e.client(t, "viewer"), Name: "t", FPS: 10, RecordDir: t.TempDir()})
+	p.login()
+	ev := p.events()
+	var hello struct {
+		Page uint64 `json:"page"`
+	}
+	_ = json.Unmarshal(expect(t, ev, "hello", func(json.RawMessage) bool { return true }), &hello)
+	if hello.Page == 0 {
+		t.Fatal("sayfa kimliği yok")
+	}
+	expect(t, ev, "frame", func(json.RawMessage) bool { return true })
+	vis := func(h bool) { p.okPost("/api/visible", fmt.Sprintf(`{"page":%d,"hidden":%v}`, hello.Page, h)) }
+	vis(true)
+	time.Sleep(400 * time.Millisecond) // a request may have been on its way
+	a0, _ := e.be.counts()
+	time.Sleep(1200 * time.Millisecond)
+	if a, _ := e.be.counts(); a != a0 {
+		t.Fatalf("gizli pencere için %d ekran istendi", a-a0)
+	}
+	p.okPost("/api/record", `{"on":true}`)
+	waitFor(t, "kayıt sürerken ekran", func() bool { a, _ := e.be.counts(); return a > a0+2 })
+	p.okPost("/api/record", `{"on":false}`)
+	time.Sleep(400 * time.Millisecond)
+	e.be.mu.Lock()
+	e.be.px += 40
+	e.be.mu.Unlock()
+	t0 := time.Now()
+	vis(false)
+	expect(t, ev, "frame", func(d json.RawMessage) bool { return strings.Contains(string(d), `"changed":true`) })
+	if d := time.Since(t0); d > 1500*time.Millisecond {
+		t.Fatalf("yeniden görünen pencere %v sonra tazelendi", d)
+	}
+	if code, _ := p.post("/api/visible", `{"page":1,"hidden":true}`, nil); code != http.StatusForbidden {
+		t.Fatalf("korumasız istek kabul edildi: %d", code)
+	}
+}
+
+// After a quiet spell the screen is looked at only every 1.5 s; the first action must not wait for that.
+func TestActivityWakesTheScreenLoop(t *testing.T) {
+	e := newEnv(t)
+	e.be.modern = true
+	p := startViewer(t, Options{Client: e.client(t, "viewer"), Name: "t", FPS: 10})
+	p.login()
+	ev := p.events()
+	expect(t, ev, "frame", func(json.RawMessage) bool { return true })
+	time.Sleep(300 * time.Millisecond)
+	p.v.mu.Lock()
+	p.v.lastChg, p.v.lastAct = time.Time{}, time.Time{} // as if nothing had happened for long
+	p.v.mu.Unlock()
+	a0, _ := e.be.counts()
+	waitFor(t, "yavaş ritim", func() bool { a, _ := e.be.counts(); return a > a0 })
+	time.Sleep(150 * time.Millisecond) // now inside a 1.5 s wait
+	t0 := time.Now()
+	if _, err := e.client(t, "mcp").Input(context.Background(), []proto.InputAction{{Type: "click", X: 5, Y: 6}}); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, ev, "frame", func(d json.RawMessage) bool { return strings.Contains(string(d), `"changed":true`) })
+	if d := time.Since(t0); d > 1100*time.Millisecond {
+		t.Fatalf("işlem %v sonra göründü", d)
+	}
+}
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("olmadı: %s", what)
 }

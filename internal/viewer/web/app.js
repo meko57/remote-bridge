@@ -12,7 +12,7 @@
 
   const state = {
     mode: 'live', name: '', host: '', conn: { ok: false, msg: '' }, desktop: 'ready', control: { paused: false },
-    rec: { on: false }, meta: null, img: null, imgN: 0, wantN: 0, loading: false, sse: false, noServer: false,
+    rec: { on: false }, meta: null, img: null, imgN: 0, wantN: 0, loading: false, sse: false, noServer: false, page: 0,
   };
   const rows = new Map();     // activity id -> row
   const descs = new Map();    // activity id -> description
@@ -60,6 +60,9 @@
     if (text != null) n.textContent = text;
     return n;
   }
+  // aynı değeri yeniden yazmak bile sayfayı yeniden çizdirir: yalnızca değişeni yaz
+  function setText(n, t) { if (n.textContent !== t) n.textContent = t; }
+  function setHidden(n, h) { if (n.hidden !== h) n.hidden = h; }
   let toastTimer = 0;
   function toast(msg, bad) {
     E.toast.textContent = msg;
@@ -263,8 +266,8 @@
       if (d) nowText = d.head + (d.mono ? ' ' + d.mono : '');
     }
     const show = state.mode === 'live' && (pending.size > 0 || Date.now() < nowHold) && !state.control.paused;
-    E.now.hidden = !show;
-    E['now-text'].textContent = 'Claude: ' + nowText;
+    setHidden(E.now, !show);
+    setText(E['now-text'], 'Claude: ' + nowText);
   }
 
   // ------------------------------------------------------------------ üst çubuk, afiş, durum şeridi
@@ -355,13 +358,13 @@
     else if (pending.size) t = 'İşlem sürüyor…';
     else if (lastActAt) t = 'Son işlem: ' + ago(Date.now() - lastActAt);
     else t = 'Henüz işlem yok';
-    E['st-idle'].textContent = t;
+    setText(E['st-idle'], t);
   }
 
   function renderSize() {
     const m = state.meta;
-    if (!m) { E['st-size'].textContent = ''; return; }
-    E['st-size'].textContent = `${m.orig_width}×${m.orig_height}` + (cur.known ? ` · fare ${Math.round(cur.tx)}, ${Math.round(cur.ty)}` : '');
+    if (!m) { setText(E['st-size'], ''); return; }
+    setText(E['st-size'], `${m.orig_width}×${m.orig_height}` + (cur.known ? ` · fare ${Math.round(cur.tx)}, ${Math.round(cur.ty)}` : ''));
   }
 
   function applyHeader() {
@@ -396,6 +399,10 @@
   }
   new ResizeObserver(resize).observe(E.stage);
 
+  function setImage(im) {  // eski karenin belleğini çöp toplayıcıyı beklemeden bırak
+    if (state.img) state.img.close();
+    state.img = im;
+  }
   function frameURL(n) { return (state.mode === 'replay' ? '/api/replay/frame?n=' : '/api/frame?n=') + n; }
   function loadFrame(n) {
     state.wantN = n;
@@ -404,14 +411,11 @@
       const want = state.wantN;
       if (want === state.imgN) return;
       state.loading = true;
-      const im = new Image();
-      im.onload = () => {
-        state.loading = false; state.img = im; state.imgN = want;
-        renderEmpty(); requestDraw();
-        if (state.wantN !== want) run();
-      };
-      im.onerror = () => { state.loading = false; if (state.wantN !== want) run(); };  // kayıtta eksik kare: öncekini koru
-      im.src = frameURL(want);
+      fetch(frameURL(want)).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('HTTP ' + r.status))))
+        .then((b) => createImageBitmap(b))
+        .then((im) => { setImage(im); state.imgN = want; renderEmpty(); requestDraw(); })
+        .catch(() => requestDraw())  // kayıtta eksik kare: önceki görüntü kalır, imleç yine de yerine çizilir
+        .finally(() => { state.loading = false; if (state.wantN !== want) run(); });
     };
     run();
   }
@@ -422,7 +426,8 @@
     if (f.meta && !curStep && !queue.length) {
       tweenTo(f.meta.cursor_x, f.meta.cursor_y, animate ? 160 : 0, performance.now());
     }
-    renderSize(); requestDraw();
+    renderSize();
+    if (!f.changed || cur.dur > 0) requestDraw();  // yeni kare yüklenince zaten çizilecek
   }
 
   function curPos(now) {
@@ -443,7 +448,7 @@
   function layout() {
     const m = state.meta, im = state.img;
     if (!im || !m) return null;
-    const iw = im.naturalWidth, ih = im.naturalHeight;
+    const iw = im.width, ih = im.height;
     const fit = Math.min(stageW / iw, stageH / ih);
     const dw = iw * fit, dh = ih * fit;
     return { ox: (stageW - dw) / 2, oy: (stageH - dh) / 2, dw, dh, k: (m.scale || 1) * fit, left: m.left || 0, top: m.top || 0 };
@@ -527,14 +532,19 @@
     drawQueued = true;
     requestAnimationFrame(frame);
   }
-  const needAnim = () => curStep || queue.length || fx.length || cur.dur > 0 || pending.size > 0;
+  const needAnim = () => curStep || queue.length || fx.length || cur.dur > 0;
+  let pulseTimer = 0, lastDraw = 0;
 
-  function frame(now) {
+  function frame() {
     drawQueued = false;
-    now = performance.now();
+    const now = performance.now();
+    if (now - lastDraw < 12) { requestDraw(); return; }  // 144 Hz ekranda da saniyede en çok ~60-72 çizim
+    lastDraw = now;
     advance(now);
     draw(now);
     if (needAnim()) requestDraw();
+    // uzun süren bir işlemde yalnızca imlecin halkası oynar: saniyede birkaç çizim yeter
+    else if (pending.size && !pulseTimer) pulseTimer = setTimeout(() => { pulseTimer = 0; requestDraw(); }, 80);
   }
 
   function rrect(x, y, w, h, r) {
@@ -667,6 +677,7 @@
     state.control = h.control || { paused: false }; state.rec = h.rec || { on: false };
     setSelect(E['sel-fps'], h.fps || 3); setSelect(E['sel-quality'], h.quality || 'mid');
     state.sse = true;
+    if (h.page) { state.page = h.page; if (document.hidden) sendVisible(); }
     state.noServer = !!h.no_server;
     E['btn-settings'].hidden = !h.panel;
     E['btn-stop'].disabled = state.noServer; E['btn-rec'].disabled = state.noServer;
@@ -765,7 +776,7 @@
     const R = replay;
     R.pos = Math.max(0, Math.min(R.duration, t));
     clearLog();
-    state.control = { paused: false }; state.img = null; state.imgN = 0; state.wantN = 0; cur.known = false;
+    state.control = { paused: false }; setImage(null); state.imgN = 0; state.wantN = 0; cur.known = false;
     let lastFrame = null, lastCtl = null, lastDesk = null;
     const acts = [];
     let i = 0;
@@ -820,7 +831,13 @@
 
   // ------------------------------------------------------------------ zamanlayıcı ve başlangıç
   setInterval(() => { renderIdle(); renderNow(); }, 500);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) requestDraw(); });
+  // pencere simge durumundayken VDS'ten ekran istenmez; yeniden görününce hemen tazelenir
+  function sendVisible() {
+    if (state.mode !== 'live' || !state.page) return;
+    const hidden = document.hidden;
+    post('/api/visible', { page: state.page, hidden }).catch(() => { if (!hidden && !document.hidden) setTimeout(sendVisible, 1000); });
+  }
+  document.addEventListener('visibilitychange', () => { sendVisible(); if (!document.hidden) requestDraw(); });
   resize();
   applyHeader(); renderChips(); renderControl(); renderRec(); renderEmpty();
   connect();

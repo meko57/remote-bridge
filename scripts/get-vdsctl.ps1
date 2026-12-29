@@ -1,7 +1,7 @@
 # VdsBridge: PC uygulamasi tek komutla kurulum.      ASCII-only on purpose (see docs/KURULUM.md).
 #
 #   PowerShell:  irm https://raw.githubusercontent.com/meko57/remote-bridge/main/scripts/get-vdsctl.ps1 | iex
-#   Belirli surum:  $env:VDSBRIDGE_VERSION = 'v0.3.0'; irm <ayni adres> | iex
+#   Belirli surum:  $env:VDSBRIDGE_VERSION = 'v0.3.1'; irm <ayni adres> | iex
 #
 # Ne yapar: vdsctl.exe'yi GitHub surumunden gecici bir klasore indirir, SHA256SUMS.txt ile dogrular,
 # grafik kurulum penceresini acar (yonetici gerekmez; sizin kullanici klasorunuze kurar) ve pencere

@@ -2,7 +2,7 @@
   VdsBridge derleme betiği.
     .\scripts\build.ps1                    dist\vdsagent.exe, dist\vdsctl.exe ve dist\SHA256SUMS.txt
     .\scripts\build.ps1 -Test              önce go vet ve go test çalıştırır
-    .\scripts\build.ps1 -Version 0.3.0     sürüm dizesini exe'lere yazar (varsayılan: proto.Version)
+    .\scripts\build.ps1 -Version 0.3.1     sürüm dizesini exe'lere yazar (varsayılan: proto.Version)
     .\scripts\build.ps1 -Out dist\deneme   başka klasöre derler (dist\vdsctl.exe açıkken işe yarar)
   Önce proje içi taşınabilir Go'yu (.tools\go) kullanır, yoksa PATH'teki go'yu.
   Kurulum için ayrı paket yoktur: vdsagent.exe konsol sihirbazını, vdsctl.exe grafik kurucusunu içerir.

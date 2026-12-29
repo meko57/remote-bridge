@@ -1,14 +1,13 @@
 package desktop
 
 import (
-	"bytes"
+	"encoding/binary"
 	"fmt"
 	"image"
-	"image/jpeg"
-	"image/png"
 	"math"
 	"unsafe"
 
+	"vdsbridge/internal/agent/shot"
 	"vdsbridge/internal/proto"
 )
 
@@ -52,9 +51,20 @@ const (
 	cursorShowing = 1
 )
 
-// Screenshot captures part of the virtual screen. Region is in real (physical) virtual-screen
-// coordinates; the image is scaled down so its longest edge is at most MaxEdge.
+// Screenshot captures part of the virtual screen and encodes it.
 func Screenshot(a proto.ScreenshotArgs) (proto.ScreenMeta, []byte, error) {
+	meta, img, err := Capture(a)
+	if err != nil {
+		return meta, nil, err
+	}
+	data, err := shot.Encode(a, &meta, img)
+	return meta, data, err
+}
+
+// Capture reads part of the virtual screen. Region is in real (physical) virtual-screen
+// coordinates; the image is scaled down so its longest edge is at most MaxEdge. Encoding is a
+// separate step (shot.Encode, which also takes the image back) because it needs no desktop.
+func Capture(a proto.ScreenshotArgs) (proto.ScreenMeta, *image.RGBA, error) {
 	InitProcess()
 	var meta proto.ScreenMeta
 	disp := Display()
@@ -156,13 +166,8 @@ func Screenshot(a proto.ScreenshotArgs) (proto.ScreenMeta, []byte, error) {
 	pGdiFlush.Call()
 
 	px := unsafe.Slice((*byte)(bits), dw*dh*4)
-	img := image.NewRGBA(image.Rect(0, 0, dw, dh))
-	for i := 0; i < dw*dh; i++ {
-		img.Pix[4*i+0] = px[4*i+2]
-		img.Pix[4*i+1] = px[4*i+1]
-		img.Pix[4*i+2] = px[4*i+0]
-		img.Pix[4*i+3] = 255
-	}
+	img := shot.NewImage(dw, dh)
+	toRGBA(img.Pix, px)
 
 	meta = proto.ScreenMeta{
 		Width: dw, Height: dh, OrigWidth: area.W, OrigHeight: area.H, Scale: float64(dw) / float64(area.W),
@@ -181,25 +186,15 @@ func Screenshot(a proto.ScreenshotArgs) (proto.ScreenMeta, []byte, error) {
 		}
 	}
 
-	var buf bytes.Buffer
-	switch a.Format {
-	case "jpeg", "jpg":
-		q := a.Quality
-		if q <= 0 || q > 100 {
-			q = 80
-		}
-		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: q}); err != nil {
-			return meta, nil, err
-		}
-		meta.Mime = "image/jpeg"
-	default:
-		enc := png.Encoder{CompressionLevel: png.BestSpeed}
-		if err := enc.Encode(&buf, img); err != nil {
-			return meta, nil, err
-		}
-		meta.Mime = "image/png"
+	return meta, img, nil
+}
+
+// toRGBA converts the BGRx pixels of a Windows bitmap to opaque RGBA, a pixel at a time.
+func toRGBA(dst, src []byte) {
+	for i := 0; i+4 <= len(src); i += 4 {
+		v := binary.LittleEndian.Uint32(src[i:])
+		binary.LittleEndian.PutUint32(dst[i:], v>>16&0xff|v&0xff00|v<<16&0xff0000|0xff000000)
 	}
-	return meta, buf.Bytes(), nil
 }
 
 func drawCursor(hdc uintptr, area proto.MonitorInfo, scale float64, cx, cy int) {

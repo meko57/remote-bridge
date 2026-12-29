@@ -87,7 +87,7 @@ func New(p Profile, keyPEM []byte) (*Client, error) {
 		TLSClientConfig:     tc,
 		DialContext:         c.dial,
 		TLSHandshakeTimeout: 15 * time.Second,
-		IdleConnTimeout:     60 * time.Second,
+		IdleConnTimeout:     110 * time.Second, // just under the agent's 2 minutes: fewer new handshakes
 		MaxIdleConnsPerHost: 4,
 	}}
 	return c, nil
@@ -135,20 +135,26 @@ func (c *Client) dial(ctx context.Context, network, _ string) (net.Conn, error) 
 }
 
 func (c *Client) req(ctx context.Context, method, path string, body io.Reader, hdr map[string]string) (*http.Response, error) {
+	r, err := http.NewRequestWithContext(ctx, method, "https://vds"+path, body)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range hdr {
+		r.Header.Set(k, v)
+	}
+	return c.send(r)
+}
+
+// send is the only way out to the VDS: every call, uploads included, passes the app gate here and
+// names its front-end for the agent's audit log.
+func (c *Client) send(r *http.Request) (*http.Response, error) {
 	if c.gate != nil {
 		if err := c.gate(c.Source); err != nil {
 			return nil, err
 		}
 	}
-	r, err := http.NewRequestWithContext(ctx, method, "https://vds"+path, body)
-	if err != nil {
-		return nil, err
-	}
 	if c.Source != "" {
 		r.Header.Set(proto.HeaderSource, c.Source)
-	}
-	for k, v := range hdr {
-		r.Header.Set(k, v)
 	}
 	resp, err := c.hc.Do(r)
 	if err != nil {
@@ -342,7 +348,8 @@ func (c *Client) FsOp(ctx context.Context, req proto.FsOpRequest) (proto.FsOpRes
 
 // ---- desktop ----
 
-// Screenshot returns the encoded image and its metadata.
+// Screenshot returns the encoded image and its metadata. With a.IfHash the image is empty and
+// meta.Unchanged is set when the screen still shows the picture with that hash.
 func (c *Client) Screenshot(ctx context.Context, a proto.ScreenshotArgs) ([]byte, proto.ScreenMeta, error) {
 	var meta proto.ScreenMeta
 	var reg []string
@@ -355,7 +362,7 @@ func (c *Client) Screenshot(ctx context.Context, a proto.ScreenshotArgs) ([]byte
 	}
 	path := query("/v1/desktop/screenshot",
 		"monitor", strconv.Itoa(a.Monitor), "max_edge", strconv.Itoa(a.MaxEdge), "format", a.Format,
-		"quality", strconv.Itoa(a.Quality), "cursor", cur, "region", strings.Join(reg, ","))
+		"quality", strconv.Itoa(a.Quality), "cursor", cur, "region", strings.Join(reg, ","), "if_hash", a.IfHash)
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	resp, err := c.req(ctx, "GET", path, nil, nil)
@@ -366,7 +373,13 @@ func (c *Client) Screenshot(ctx context.Context, a proto.ScreenshotArgs) ([]byte
 	if resp.StatusCode >= 300 {
 		return nil, meta, decodeErr(resp)
 	}
-	img, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	var img []byte
+	if n := resp.ContentLength; n >= 0 && n <= 64<<20 { // the size is known: read into one buffer
+		img = make([]byte, n)
+		_, err = io.ReadFull(resp.Body, img)
+	} else {
+		img, err = io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	}
 	if err != nil {
 		return nil, meta, &APIError{Code: "transport", Msg: err.Error()}
 	}

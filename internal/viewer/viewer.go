@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"vdsbridge/internal/client"
+	"vdsbridge/internal/memx"
 	"vdsbridge/internal/proto"
 )
 
@@ -75,13 +76,20 @@ type rxActivity struct {
 	Live bool  `json:"live"` // false for the backlog read right after (re)connecting
 }
 
+// pageConn is one connected live-view page.
+type pageConn struct {
+	id     uint64
+	hidden bool // minimised or covered: it needs no screen images until it is shown again
+}
+
 type Viewer struct {
 	opt   Options
 	token string
 	log   *log.Logger
 
 	mu        sync.Mutex
-	subs      map[chan []byte]struct{}
+	subs      map[chan []byte]*pageConn
+	nextPage  uint64
 	ring      []rxActivity
 	frame     []byte
 	frameID   uint64
@@ -98,6 +106,7 @@ type Viewer struct {
 	lastAct   time.Time
 	lastChg   time.Time
 	pending   map[uint64]bool // activity ids that started and have not ended yet
+	wake      chan struct{}   // ends the frame loop's wait early (see poke)
 
 	runCtx       context.Context    // set by Run; the loops of an attached client hang below it
 	clientCancel context.CancelFunc // stops the loops of the current client
@@ -127,7 +136,7 @@ func New(opt Options) (*Viewer, error) {
 	if _, err := rand.Read(tok[:]); err != nil {
 		return nil, err
 	}
-	v := &Viewer{opt: opt, token: hex.EncodeToString(tok[:]), log: opt.Log, subs: map[chan []byte]struct{}{},
+	v := &Viewer{opt: opt, token: hex.EncodeToString(tok[:]), log: opt.Log, subs: map[chan []byte]*pageConn{}, wake: make(chan struct{}, 1),
 		fps: opt.FPS, quality: opt.Quality, desktop: "ready", pending: map[uint64]bool{}, hosts: map[string]bool{}}
 	if opt.Client != nil {
 		opt.Client.Source = "viewer"
@@ -272,8 +281,9 @@ type helloMsg struct {
 	History []rxActivity       `json:"history"`
 	Version string             `json:"version"`
 	// NoServer: no VDS is paired yet, so there is nothing to watch. Panel: the settings page exists.
-	NoServer bool `json:"no_server,omitempty"`
-	Panel    bool `json:"panel,omitempty"`
+	NoServer bool   `json:"no_server,omitempty"`
+	Panel    bool   `json:"panel,omitempty"`
+	Page     uint64 `json:"page,omitempty"` // this connection's id, for /api/visible
 }
 
 type connMsg struct {
@@ -311,6 +321,27 @@ func (v *Viewer) helloLocked() helloMsg {
 		h.Rec = v.rec.status()
 	}
 	return h
+}
+
+// watchedLocked reports whether somebody can see the screen: a page that is not hidden, or a recording.
+func (v *Viewer) watchedLocked() bool {
+	if v.rec != nil {
+		return true
+	}
+	for _, p := range v.subs {
+		if !p.hidden {
+			return true
+		}
+	}
+	return false
+}
+
+// poke makes the frame loop look at the screen now instead of at the end of its current wait.
+func (v *Viewer) poke() {
+	select {
+	case v.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (v *Viewer) setConn(ok bool, msg string) {
@@ -462,6 +493,9 @@ func (v *Viewer) activityLoop(ctx context.Context, c *client.Client) {
 			}
 			v.mu.Unlock()
 			v.emit("activity", ra)
+			if ra.Live {
+				v.poke() // Claude just did something: show it without waiting for the slow idle rhythm
+			}
 		}
 		first = false
 	}
@@ -482,20 +516,25 @@ func connText(err error) string {
 }
 
 func (v *Viewer) frameLoop(ctx context.Context, c *client.Client) {
-	var lastHash uint64
+	var last, agentHash string // the picture shown now; agentHash is what the agent calls it
 	for ctx.Err() == nil {
 		v.mu.Lock()
-		active := len(v.subs) > 0 || v.rec != nil
+		active := v.watchedLocked()
 		fps, q := v.fps, presets[v.quality]
 		fast := time.Since(v.lastAct) < 10*time.Second || time.Since(v.lastChg) < 5*time.Second || len(v.pending) > 0
+		have := ""
+		if v.frame != nil {
+			have = agentHash
+		}
 		v.mu.Unlock()
 		if !active {
-			sleepCtx(ctx, 500*time.Millisecond)
+			v.waitFrame(ctx, time.Now(), 0, 2*time.Second)
 			continue
 		}
 		t0 := time.Now()
-		img, meta, err := c.Screenshot(ctx, proto.ScreenshotArgs{MaxEdge: q.edge, Format: "jpeg", Quality: q.quality, Cursor: false})
-		wait := time.Duration(float64(time.Second) / fps)
+		img, meta, err := c.Screenshot(ctx, proto.ScreenshotArgs{MaxEdge: q.edge, Format: "jpeg", Quality: q.quality, Cursor: false, IfHash: have})
+		pace := time.Duration(float64(time.Second) / fps)
+		wait := pace
 		if !fast {
 			wait = 1500 * time.Millisecond
 		}
@@ -519,18 +558,26 @@ func (v *Viewer) frameLoop(ctx context.Context, c *client.Client) {
 		}
 		v.setConn(true, "")
 		v.setDesktop("ready")
-		h := fnv.New64a()
-		_, _ = h.Write(img)
-		sum := h.Sum64()
-		changed := sum != lastHash
-		lastHash = sum
+		changed := !meta.Unchanged
+		if changed {
+			agentHash = meta.Hash
+			sum := agentHash
+			if sum == "" { // an older agent always sends the image: compare here
+				h := fnv.New64a()
+				_, _ = h.Write(img)
+				sum = "fnv " + strconv.FormatUint(h.Sum64(), 16)
+			}
+			changed, last = sum != last, sum
+		}
+		meta.Hash, meta.Unchanged = "", false // of no interest to the page or a recording
 		v.mu.Lock()
 		cursorMoved := meta.CursorX != v.meta.CursorX || meta.CursorY != v.meta.CursorY
 		geom := meta.Width != v.meta.Width || meta.Height != v.meta.Height || meta.Left != v.meta.Left || meta.Top != v.meta.Top || meta.Scale != v.meta.Scale
-		if changed || v.frame == nil {
+		if img != nil && (changed || v.frame == nil) {
 			v.frame, v.frameMIME = img, meta.Mime
 			v.frameID++
 			v.lastChg = time.Now()
+			memx.Touch()
 		}
 		v.meta = meta
 		fm := frameMsg{N: v.frameID, Meta: meta, Changed: changed}
@@ -545,9 +592,19 @@ func (v *Viewer) frameLoop(ctx context.Context, c *client.Client) {
 				v.stopRecording()
 			}
 		}
-		if d := wait - time.Since(t0); d > 0 {
-			sleepCtx(ctx, d)
-		}
+		v.waitFrame(ctx, t0, pace, wait)
+	}
+}
+
+// waitFrame waits until `wait` after t0, or until poke is called but not before `pace` after t0.
+func (v *Viewer) waitFrame(ctx context.Context, t0 time.Time, pace, wait time.Duration) {
+	t := time.NewTimer(time.Until(t0.Add(wait)))
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	case <-v.wake:
+		sleepCtx(ctx, time.Until(t0.Add(pace)))
 	}
 }
 
@@ -664,6 +721,7 @@ func (v *Viewer) Handler() http.Handler {
 	mux.HandleFunc("POST /api/pause", v.guard(v.handlePause))
 	mux.HandleFunc("POST /api/record", v.guard(v.handleRecord))
 	mux.HandleFunc("POST /api/settings", v.guard(v.handleSettings))
+	mux.HandleFunc("POST /api/visible", v.guard(v.handleVisible))
 	mux.HandleFunc("GET /api/replay/events", v.guard(v.handleReplayEvents))
 	mux.HandleFunc("GET /api/replay/frame", v.guard(v.handleReplayFrame))
 	return mux
@@ -727,9 +785,13 @@ func (v *Viewer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	ch := make(chan []byte, 512)
 	v.mu.Lock()
-	hello, _ := json.Marshal(v.helloLocked())
-	v.subs[ch] = struct{}{}
+	v.nextPage++
+	hm := v.helloLocked()
+	hm.Page = v.nextPage
+	hello, _ := json.Marshal(hm)
+	v.subs[ch] = &pageConn{id: hm.Page}
 	v.mu.Unlock()
+	v.poke()
 	defer func() {
 		v.mu.Lock()
 		if _, ok := v.subs[ch]; ok {
@@ -775,8 +837,33 @@ func (v *Viewer) handleFrame(w http.ResponseWriter, r *http.Request) {
 		mime = "image/jpeg"
 	}
 	w.Header().Set("Content-Type", mime)
+	w.Header().Set("Content-Length", strconv.Itoa(len(img)))
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(img)
+}
+
+// handleVisible lets a page say that it is hidden (minimised, covered) or shown again. While nobody
+// can see the screen and nothing is recorded, the VDS is not asked for images at all.
+func (v *Viewer) handleVisible(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Page   uint64 `json:"page"`
+		Hidden bool   `json:"hidden"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil {
+		http.Error(w, "geçersiz JSON", http.StatusBadRequest)
+		return
+	}
+	v.mu.Lock()
+	for _, p := range v.subs {
+		if p.id == req.Page {
+			p.hidden = req.Hidden
+		}
+	}
+	v.mu.Unlock()
+	if !req.Hidden {
+		v.poke()
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (v *Viewer) handlePause(w http.ResponseWriter, r *http.Request) {
@@ -855,5 +942,6 @@ func (v *Viewer) handleSettings(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"fps": v.fps, "quality": v.quality}
 	v.mu.Unlock()
 	v.emit("settings", out)
+	v.poke()
 	writeJSON(w, http.StatusOK, out)
 }

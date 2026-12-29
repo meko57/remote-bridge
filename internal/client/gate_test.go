@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"vdsbridge/internal/client"
 )
@@ -127,5 +128,53 @@ func TestAppGateBlocksUntilViewerOpens(t *testing.T) {
 	}
 	if _, err := c.Ping(ctx); err != nil {
 		t.Fatalf("gate off, call refused: %v", err)
+	}
+}
+
+// Uploads must obey the gate like every other call: with the app closed nothing may reach the VDS.
+func TestUploadObeysAppGate(t *testing.T) {
+	e := start(t)
+	c := e.paired(t)
+	c.Close()
+	refuse := true
+	var asked int
+	e.store.Gate = func(string) error {
+		asked++
+		if refuse {
+			return &client.APIError{Code: client.CodeAppClosed, Msg: "kapalı"}
+		}
+		return nil
+	}
+	c, err := e.store.Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.Source = "mcp"
+	src := filepath.Join(t.TempDir(), "a.bin")
+	if err := os.WriteFile(src, pattern(1000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "sub", "a.bin")
+	t0 := time.Now()
+	_, err = c.Upload(context.Background(), src, dst, client.TransferOpts{})
+	if !client.IsCode(err, client.CodeAppClosed) {
+		t.Fatalf("app_closed bekleniyordu: %v", err)
+	}
+	if time.Since(t0) > time.Second {
+		t.Fatal("kapalı kapı boşuna yeniden denendi")
+	}
+	if _, err := os.Stat(filepath.Dir(dst)); !os.IsNotExist(err) {
+		t.Fatal("uygulama kapalıyken VDS'e dosya yazıldı")
+	}
+	refuse = false
+	if _, err := c.Upload(context.Background(), src, dst, client.TransferOpts{}); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := os.ReadFile(filepath.Join(e.home, "logs", "audit.log"))
+	for _, ln := range strings.Split(string(log), "\n") {
+		if strings.Contains(ln, "/v1/fs/upload") && !strings.Contains(ln, `"source":"mcp"`) {
+			t.Fatalf("yüklemenin kaynağı denetim günlüğünde yok: %s", ln)
+		}
 	}
 }

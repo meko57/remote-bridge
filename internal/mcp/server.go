@@ -12,6 +12,8 @@ import (
 	"log"
 	"strings"
 	"sync"
+
+	"vdsbridge/internal/memx"
 )
 
 // Content is one block of a tool result.
@@ -237,6 +239,7 @@ func (s *Server) dispatch(ctx context.Context, m rpcMsg, send func(rpcResp), wg 
 
 // call runs a handler, converting a panic into an error result.
 func (s *Server) call(ctx context.Context, t *Tool, args json.RawMessage) (res *Result, err error) {
+	defer memx.Touch()
 	defer func() {
 		if p := recover(); p != nil {
 			if s.Log != nil {

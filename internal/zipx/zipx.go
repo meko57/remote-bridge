@@ -42,6 +42,14 @@ func As(err error) (*Error, bool) {
 	return nil, false
 }
 
+// packed lists file types that are compressed already: deflating them again costs time and gains nothing.
+var packed = map[string]bool{
+	".zip": true, ".7z": true, ".rar": true, ".gz": true, ".tgz": true, ".bz2": true, ".xz": true, ".zst": true, ".br": true, ".cab": true,
+	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".avif": true, ".heic": true,
+	".mp3": true, ".m4a": true, ".aac": true, ".ogg": true, ".flac": true, ".mp4": true, ".mkv": true, ".webm": true, ".mov": true, ".avi": true,
+	".docx": true, ".xlsx": true, ".pptx": true, ".jar": true, ".nupkg": true, ".whl": true, ".apk": true, ".msix": true, ".woff": true, ".woff2": true,
+}
+
 // WriteZip streams dir as a zip archive (entries relative to dir, '/' separated).
 func WriteZip(w io.Writer, dir string) error {
 	zw := zip.NewWriter(w)
@@ -76,6 +84,9 @@ func WriteZip(w io.Writer, dir string) error {
 		h, _ := zip.FileInfoHeader(fi)
 		h.Name = name
 		h.Method = zip.Deflate
+		if packed[strings.ToLower(filepath.Ext(p))] {
+			h.Method = zip.Store
+		}
 		fw, err := zw.CreateHeader(h)
 		if err != nil {
 			return err

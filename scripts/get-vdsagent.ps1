@@ -1,7 +1,7 @@
 # VdsBridge: VDS (ajan) tek komutla kurulum.      ASCII-only on purpose (see docs/KURULUM.md).
 #
 #   PowerShell:  irm https://raw.githubusercontent.com/meko57/remote-bridge/main/scripts/get-vdsagent.ps1 | iex
-#   Belirli surum:  $env:VDSBRIDGE_VERSION = 'v0.3.0'; irm <ayni adres> | iex
+#   Belirli surum:  $env:VDSBRIDGE_VERSION = 'v0.3.1'; irm <ayni adres> | iex
 #
 # Ne yapar: vdsagent.exe'yi GitHub surumunden gecici bir klasore indirir, SHA256SUMS.txt ile
 # dogrular, kurulum sihirbazini baslatir (yonetici onayi ister), isi bitince gecici klasoru siler.

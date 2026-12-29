@@ -23,6 +23,17 @@ func appBrowsers() []string {
 	return out
 }
 
+// windowArgs are the browser options besides the address and the profile. The window only ever shows
+// our own local page, so browser parts that such a page cannot use (extensions, their background
+// pages, sync, a spare renderer, ...) are left out: that halves the memory. The sandbox and the
+// browser's security features stay as they are.
+var windowArgs = []string{
+	"--window-size=1440,900", "--no-first-run", "--no-default-browser-check", "--disable-sync",
+	"--disable-extensions", "--disable-component-extensions-with-background-pages",
+	"--disable-background-networking", "--disable-default-apps",
+	"--disable-features=Translate,msEdgeSidebar,SpareRendererForSitePerProcess,msEdgeSearchIndexer,OptimizationHints,MediaRouter,DialMediaRouteProvider",
+}
+
 // OpenWindow starts Edge (or Chrome) in application mode on url, with its own profile folder so
 // that closing the window ends the process. The returned channel is closed when the window is
 // gone. When no such browser exists, the default browser opens the page and the channel is nil.
@@ -34,8 +45,7 @@ func OpenWindow(ctx context.Context, url, profileDir string) (<-chan struct{}, e
 		if err := os.MkdirAll(profileDir, 0o700); err != nil {
 			return nil, err
 		}
-		cmd := exec.Command(exe, "--app="+url, "--user-data-dir="+profileDir, "--window-size=1440,900",
-			"--no-first-run", "--no-default-browser-check", "--disable-features=Translate,msEdgeSidebar", "--disable-sync")
+		cmd := exec.Command(exe, append([]string{"--app=" + url, "--user-data-dir=" + profileDir}, windowArgs...)...)
 		if err := cmd.Start(); err != nil {
 			continue
 		}

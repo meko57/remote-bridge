@@ -43,7 +43,7 @@ Betiği hiç kullanmadan, yalnızca cmd'nin kendi `curl.exe`'siyle (Windows 10 1
 curl.exe -fsSL -o "%TEMP%\vdsagent.exe" https://github.com/meko57/remote-bridge/releases/latest/download/vdsagent.exe && "%TEMP%\vdsagent.exe"
 ```
 
-Belirli bir sürüme sabitlemek (önerilir; `main` değişebilir) için: `$env:VDSBRIDGE_VERSION = 'v0.3.0'` yazıp aynı komutu çalıştırın ve betik adresindeki `main` yerine `v0.3.0` koyun. Çalıştırmadan önce betiği okumak için komuttaki `| iex` kısmını silin: betik ekrana yazılır.
+Belirli bir sürüme sabitlemek (önerilir; `main` değişebilir) için: `$env:VDSBRIDGE_VERSION = 'v0.3.1'` yazıp aynı komutu çalıştırın ve betik adresindeki `main` yerine `v0.3.1` koyun. Çalıştırmadan önce betiği okumak için komuttaki `| iex` kısmını silin: betik ekrana yazılır.
 
 Neye güvendiğiniz ve sınırları: [GUVENLIK.md](GUVENLIK.md#tek-komutla-kurulum-neye-güveniyorsunuz).
 
@@ -213,7 +213,7 @@ Yani izlemediğiniz sırada Claude VDS'te bir şey yapamaz; pencereyi kapatmak a
 * **Durum çipleri**: bağlantı, masaüstü oturumu, Claude'un erişimi (açık/durduruldu).
 * **Durdur** (kırmızı): Claude'un VDS'teki tüm işlemlerini hemen durdurur. Çalışan çağrılar iptal edilir, yeniler reddedilir; Claude bunu "kullanıcı durdurdu, tekrar deneme" olarak görür ve size sorar. **Devam et** düğmesi yeniden açar. VDS'in kendisinden de yapılabilir: `vdsagent pause [--reason "metin"]` / `vdsagent resume`.
 * **Kayıt**: oturumu `…\VdsBridge\recordings\<profil>-<tarih>\` klasörüne yazar (`session.json`, `events.jsonl`, `frames\*.jpg`; en çok saniyede bir kare, 2 GiB sınırı). Yazılan metinler kayda **girmez** (yalnızca "[12 karakter]"); ekran görüntüleri girer, bu yüzden varsayılan olarak kapalıdır. Kayıtlar **Ayarlar > Kayıtlar > Oynat** ile izlenir; kaydı silmek klasörü silmektir.
-* **Kalite** ve **Kare/sn** ayarları: ağ kullanımını belirler. Etkinlik yokken görüntü seyrek (1,5 sn) çekilir; pencere kapalıyken ve kayıt yokken VDS'ten hiç ekran görüntüsü istenmez.
+* **Kalite** ve **Kare/sn** ayarları: ağ kullanımını belirler. Etkinlik yokken görüntü seyrek (1,5 sn) çekilir; ekran değişmediyse görüntü yeniden gönderilmez. Pencere kapalıyken, simge durumundayken veya tamamen örtülüyken (kayıt da yoksa) VDS'ten hiç ekran görüntüsü istenmez; pencere yeniden görününce hemen tazelenir.
 
 İzleme ekranı **yalnızca izler**: fare veya klavye göndermez, VDS'e dosya veya komut yollamaz. Tek yazma işlemi Durdur/Devam et'tir.
 
@@ -251,7 +251,7 @@ Derleme için ek bir şey kurmanız gerekmez; proje kendi taşınabilir Go'sunu 
 
 ```powershell
 .\scripts\build.ps1 -Test          # go vet + go test, sonra dist\vdsagent.exe, dist\vdsctl.exe, dist\SHA256SUMS.txt
-.\scripts\build.ps1 -Version 0.3.0 # sürüm dizesini exe'lere yazar
+.\scripts\build.ps1 -Version 0.3.1 # sürüm dizesini exe'lere yazar
 .\scripts\build.ps1 -Out dist\deneme   # başka klasöre derler (dist\vdsctl.exe çalışırken)
 ```
 

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"vdsbridge/internal/agent/execs"
+	"vdsbridge/internal/memx"
 	"vdsbridge/internal/pki"
 	"vdsbridge/internal/proto"
 )
@@ -457,6 +458,9 @@ func (s *Server) route(pattern string, auth bool, feature string, h http.Handler
 				sw.status = 500
 			}
 			ms := time.Since(start).Milliseconds()
+			if !rc.quiet || sw.bytes > 32<<10 {
+				memx.Touch()
+			}
 			// the viewer polls several times a second: only failures reach the audit log
 			if path != "/v1/activity" && !(viewerRead && sw.status < 400) {
 				s.Audit.Log(AuditEntry{Client: rc.client, FP: rc.fp, IP: rc.ip, Source: rc.source, Method: r.Method, Path: path,

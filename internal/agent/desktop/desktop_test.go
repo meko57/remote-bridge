@@ -143,3 +143,13 @@ func TestInputValidation(t *testing.T) {
 		t.Error("boş eylem listesi kabul edildi")
 	}
 }
+
+func TestToRGBA(t *testing.T) {
+	src := []byte{1, 2, 3, 0, 0xfe, 0x80, 0x01, 0x77, 0, 0, 0xff, 0} // blue, green, red, unused
+	want := []byte{3, 2, 1, 255, 0x01, 0x80, 0xfe, 255, 0xff, 0, 0, 255}
+	got := make([]byte, len(src))
+	toRGBA(got, src)
+	if string(got) != string(want) {
+		t.Fatalf("%v, %v olmalı", got, want)
+	}
+}

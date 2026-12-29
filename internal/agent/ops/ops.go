@@ -19,6 +19,8 @@ import (
 	"vdsbridge/internal/agent/desktop"
 	"vdsbridge/internal/agent/execs"
 	"vdsbridge/internal/agent/ipc"
+	"vdsbridge/internal/agent/shot"
+	"vdsbridge/internal/memx"
 	"vdsbridge/internal/proto"
 )
 
@@ -99,9 +101,12 @@ func marshal(v any) (json.RawMessage, error) {
 // Handle runs one operation. The result is JSON plus an optional binary payload (screenshots).
 func (d *Dispatcher) Handle(ctx context.Context, op string, args json.RawMessage, data []byte) (json.RawMessage, []byte, error) {
 	switch op {
-	case "screenshot", "input", "display", "windows", "window_action", "clipboard_get", "clipboard_set":
+	case "input", "display", "windows", "window_action", "clipboard_get", "clipboard_set":
 		d.deskMu.Lock()
 		defer d.deskMu.Unlock()
+	}
+	if op != "ping" && op != "screenshot" {
+		memx.Touch()
 	}
 	switch op {
 	case "ping":
@@ -182,12 +187,22 @@ func (d *Dispatcher) Handle(ctx context.Context, op string, args json.RawMessage
 		if err := decode(args, &a); err != nil {
 			return nil, nil, err
 		}
-		meta, img, err := desktop.Screenshot(a)
+		// only reading the screen has to wait its turn; encoding does not hold up the next action
+		d.deskMu.Lock()
+		meta, img, err := desktop.Capture(a)
+		d.deskMu.Unlock()
 		if err != nil {
 			return nil, nil, err
 		}
+		data, err := shot.Encode(a, &meta, img)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !meta.Unchanged { // watching a still screen does not count as work
+			memx.Touch()
+		}
 		raw, err := marshal(meta)
-		return raw, img, err
+		return raw, data, err
 
 	case "input":
 		var r proto.InputRequest
